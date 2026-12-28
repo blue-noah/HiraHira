@@ -1,0 +1,8 @@
+@layer components {
+  h1 { font-size: clamp(2.6rem, 1.3rem + 4.4vw, 7rem); margin-bottom: 0.4em; }
+  h2 { font: 600 1.1em/1.35 var(--label); letter-spacing: 0; margin-bottom: 0.8rem; }
+  .notes { columns: 2 22rem; column-gap: clamp(2rem, 5vw, 9rem); margin-top: 3rem; & > div { break-inside: avoid; padding-bottom: 2.6rem; } }
+  .notes ul { padding-left: 1.2em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+  .notes p { margin-top: 1em; }
+}
+@layer print { @media print { .notes { columns: auto; } } }

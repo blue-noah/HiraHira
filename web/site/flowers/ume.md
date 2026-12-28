@@ -30,6 +30,6 @@ It is the pink flower of winter, in play from five kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md) [After Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
+[Before Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md) [After Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ume>

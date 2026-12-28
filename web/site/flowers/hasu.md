@@ -30,6 +30,6 @@ It is the pink flower of summer, in play from five kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md) [After Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
+[Before Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md) [After Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hasu>

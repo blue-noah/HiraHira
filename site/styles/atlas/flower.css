@@ -21,7 +21,7 @@
   .when {
     position: relative; list-style: none; padding: 0 0 1.5rem; display: grid; grid-template-columns: repeat(12, 1fr); font: min(0.95rem, 4vw)/1 var(--label); color: var(--soft);
     & li { border-left: 1px solid var(--line); padding: 0.3em 0 0.5em 0.3em; }
-    & i { position: absolute; bottom: 0; height: 0.75rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--bar-blue); border-radius: 99px; }
+    & i { position: absolute; bottom: 0; height: 0.75rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--of); border-radius: 99px; }
   }
   .outline { width: 100%; max-height: 70svh; & .line { stroke-width: 1; } & .arm { stroke-width: 0.5; } & .ctl { stroke-width: 0.7; } }
   .hands { & .line { stroke: var(--blue); } & .arm { fill: none; stroke: var(--blue); } & .ctl { fill: var(--leaf); stroke: var(--blue); } & .pt { fill: var(--blue); } }

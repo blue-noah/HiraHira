@@ -83,7 +83,7 @@ jobs:
           {
             echo "rust=$(has "$rust")"
             echo "core=$(has '^crates/hirahira_core/')"
-            echo "web=$(has "$rust|^web/|^scripts/build-web\.sh$")"
+            echo "web=$(has "$rust|^web/|^amiga/rust-core/|^scripts/build-web\.sh$")"
             # The Amiga game reads its generated files from assets/build/amiga.
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
@@ -248,6 +248,9 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - name: Clippy
         run: cargo clippy --package hirahira --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
+      # The rules in WebAssembly play the reference game as on every other machine (ADR 0025).
+      - name: Reference game
+        run: node web/smoke/reference.mjs
       - name: Build
         env:
           HIRAHIRA_WASM_OPT: required

@@ -30,6 +30,6 @@ It is the violet flower of spring, in play from six kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md) [After Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
+[Before Botan](https://hirahira.keepcalm.fun/flowers/botan.md) [After Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/fuji>

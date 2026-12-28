@@ -30,6 +30,6 @@ It is the yellow flower of winter, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md) [After Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
+[Before Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md) [After Ume](https://hirahira.keepcalm.fun/flowers/ume.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/fukujuso>

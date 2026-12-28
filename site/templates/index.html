@@ -83,6 +83,14 @@
   }
   </script>
 
+  <script>
+    // The garden of today's season, as in the game (Arena::season_on), or of `later` seasons after it.
+    const gardens = [{% for season in game.seasons %}["{{ season.slug }}", "{{ seasons[season.slug].picture }}", {% for width in ["800", "1280", "1760", "2560"] %}"{{ <address path={"img/garden-" ~ season.slug ~ "-" ~ width ~ ".avif"}/> }} {{ width }}w", {% endfor %}"{{ <address path={"img/" ~ season.slug ~ ".webp"}/> }}"]{% if not loop.last %}, {% endif %}{% endfor %}];
+    const garden = (later, sizes, eager) => {
+      const [, alt, small, middle, wide, large, plain] = gardens[(Math.floor(((new Date().getMonth() + 10) % 12) / 3) + later) % 4];
+      document.currentScript.insertAdjacentHTML("afterend", `<picture><source type="image/avif" srcset="${small}, ${middle}, ${wide}, ${large}" sizes="${sizes}"><img src="${plain}" width="2560" height="1440" alt="${alt}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'}></picture>`);
+    };
+  </script>
   <style>
 {{ <styles names={["atlas/tokens", "atlas/site", "atlas/home"]}/> }}
   </style>
@@ -96,11 +104,11 @@
     <div>
       <p class="ja" lang="ja">ひらひら</p>
       <h1>HiraHira <span>An atlas of falling blossoms</span></h1>
-      <p class="lead">A quiet puzzle game with {{ flowers | length }} real flowers, free in your browser. These plates show how each was drawn, first by a botanist’s eye and then for a graphics card, an Amiga and an MSX.</p>
+      <p class="lead">A quiet puzzle game with {{ flowers | length }} real flowers, free in your browser. These plates take them apart: how each one grows and blooms, and how a graphics card, an Amiga and an MSX draw it.</p>
       <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="#sakura">Turn the first plate</a></p>
       <p class="cap">No download, no sign-up. Keyboard, mouse or touch, in a browser with WebGPU.</p>
     </div>
-    <figure>{{ <garden season="spring" alt="HiraHira in spring: a hanging scroll of blossoms among cherry trees, a stone lantern and a stream." sizes="(width < 64rem) 100vw, 60vw" eager={true}/> }}</figure>
+    <figure>{{ <today_garden later={0} season="spring" alt={seasons.spring.picture} sizes="(width < 64rem) 100vw, 60vw" eager={true}/> }}</figure>
   </div>
 
 {% include "plates.html" %}
@@ -122,12 +130,11 @@
     </div>
   </section>
 
-  <section id="how-to-play" class="guide">
+  <section id="how-to-play" class="stack">
     <div class="head">
       <h2>How to play</h2>
       <p class="lead">The goal is simple: clear blossoms, build chains and score as many points as you can while the garden moves through the year.</p>
     </div>
-    <div class="body">
       <ol class="steps">
         <li><strong>A pair of blossoms falls</strong> into a field {{ <number n={game.rules.columns}/> }} columns wide and {{ <number n={game.rules.rows}/> }} rows tall. The wooden tablet beside it (above it on a phone held upright) shows the next two pairs, so you can plan ahead.</li>
         <li><strong>Move and rotate the pair</strong> before it lands. Soft drop it when you know where it belongs.</li>
@@ -137,17 +144,6 @@
         <li><strong>Grow rare blossoms.</strong> When a group clears beside three or more touching blossoms of another kind, its pollen leaves a rare flower with petals of many colours. Clear a group next to it to gather it.</li>
         <li><strong>The seasons turn.</strong> Every blossom you clear feeds the small garden at the foot of the field, more so along a chain, and rare flowers feed it most. When it is in full flower the next season begins, with new flowers, colours and sounds. If the field fills to the top, a gust sweeps it and half of the garden is lost.</li>
       </ol>
-
-      <div>
-        <table>
-          <caption>Controls in the game</caption>
-          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Touch</th></tr></thead>
-          <tbody>
-{% for control in [...controls.game, ...controls.everywhere] %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={keys}/> }}</td><td>{{ control.touch or "" }}</td></tr>{% if not loop.last %}
-{% endif %}{% endfor %}
-          </tbody>
-        </table>
-      </div>
 
       <div class="rows">
         <div>
@@ -169,41 +165,53 @@
           </ul>
         </div>
       </div>
-    </div>
+      <div class="tables">
+      <details>
+        <summary>Every control, for keys and touch <small>{{ <hint controls={controls.game} keys={keys}/> }}</small></summary>
+        <table aria-label="Every control, for keys and touch">
+          <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Touch</th></tr></thead>
+          <tbody>
+{% for control in [...controls.game, ...controls.everywhere] %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={keys}/> }}</td><td>{{ control.touch or "" }}</td></tr>{% if not loop.last %}
+{% endif %}{% endfor %}
+          </tbody>
+        </table>
+      </details>
+      </div>
   </section>
 
-  <section id="pond" class="guide">
-    <div class="head">
-      <h2>The title pond</h2>
-      <p class="lead">The game opens on a koi pond at dusk. {% set count %}{{ <number n={choice_count}/> }}{% endset %}{{ count | capitalize }} petals float on the water: {% for choice in game.choices %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}<strong>{{ choice.label }}</strong> {{ words.choices[choice.id] }}{% endfor %}. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
-    </div>
-    <div class="body">
+  <section id="pond" class="stack">
+    <div class="beside">
         <figure>
-          <img src="{{ <address path="img/pond.webp"/> }}" srcset="{{ <address path="img/pond-480.webp"/> }} 480w, {{ <address path="img/pond.webp"/> }} 960w" sizes="(width < 64rem) 90vw, 55vw" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with four large petals floating on the water, Play, Settings, Scores and Quit, and koi swimming beneath them.">
+          <img src="{{ <address path="img/pond.webp"/> }}" srcset="{{ <address path="img/pond-480.webp"/> }} 480w, {{ <address path="img/pond.webp"/> }} 960w" sizes="(width < 64rem) 90vw, 55vw" width="960" height="540" loading="lazy" alt="The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with {{ <number n={choice_count}/> }} large petals floating on the water, {% for choice in game.choices %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}{{ choice.label }}{% endfor %}, and koi swimming beneath them.">
           <figcaption class="cap">The pond is drawn by the game as it runs: no image is downloaded for it.</figcaption>
         </figure>
       <div>
-        <table>
-          <caption>On the pond</caption>
+        <h2>The title pond</h2>
+        <p class="lead">The game opens on a koi pond at dusk. {% set count %}{{ <number n={choice_count}/> }}{% endset %}{{ count | capitalize }} petals float on the water: {% for choice in game.choices %}{% if loop.last %} and {% elif not loop.first %}, {% endif %}<strong>{{ choice.label }}</strong> {{ words.choices[choice.id] }}{% endfor %}. The chosen petal glows in slow ripples, and a koi swims over to nudge it.</p>
+        <p><a class="button" href="/play">Start a game</a></p>
+      </div>
+    </div>
+    <div class="tables">
+      <details>
+        <summary>On the pond, for keys, mouse and touch <small>{{ <hint controls={controls.pond} keys={keys}/> }}</small></summary>
+        <table aria-label="On the pond, for keys, mouse and touch">
           <thead><tr><th scope="col">Action</th><th scope="col">Keys</th><th scope="col">Mouse or touch</th></tr></thead>
           <tbody>
 {% for control in [...controls.pond, ...controls.everywhere] %}            <tr><th scope="row">{{ control.action }}</th><td>{{ <keys control={control} keys={keys}/> }}</td><td>{% if control.mouse and control.touch %}{{ control.mouse }}, or {{ control.touch | lower }}{% else %}{{ control.mouse or control.touch or "" }}{% endif %}</td></tr>{% if not loop.last %}
 {% endif %}{% endfor %}
           </tbody>
         </table>
-      </div>
-      <div>
-        <table>
-          <caption>The menu</caption>
+      </details>
+      <details>
+        <summary>The menu, row by row <small>How many kinds of blossom, how fast, the sound</small></summary>
+        <table aria-label="The menu, row by row">
           <thead><tr><th scope="col">Row</th><th scope="col">What it shows</th><th scope="col">Touch</th></tr></thead>
           <tbody>
 {% include "menu-rows.html" %}
           </tbody>
         </table>
         <p class="cap">Settings on the pond unrolls the menu, a hanging scroll written in ink; during a game <kbd>Esc</kbd> opens it too, and pauses. In the menu, {% for control in controls.menu %}{{ <keys control={control} keys={keys}/> }}: {{ control.action[0] | lower }}{{ control.action[1:] }}{% if not loop.last %}; {% endif %}{% endfor %}. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.</p>
-      </div>
-
-      <p><a class="button" href="/play">Start a game</a></p>
+      </details>
     </div>
   </section>
 
@@ -215,57 +223,26 @@
     </div>
   </section>
 
-  <section id="faq" class="guide faq">
-    <div class="head">
-      <h2>Questions</h2>
-    </div>
-    <div class="body">
+  <section id="faq" class="stack faq">
+    <h2>Questions</h2>
       <dl>
-        <dt>Is HiraHira free?</dt>
-        <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd>
-        <dt>Which browsers does it work in?</dt>
-        <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd>
-        <dt>Can I lose?</dt>
-        <dd>Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd>
-        <dt>Why do I hear no sound?</dt>
-        <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd>
-        <dt>Is there a version for the Amiga?</dt>
-        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, today's garden included, 640×512 interlaced.</dd>
-        <dt>And for the MSX?</dt>
-        <dd>Yes, for the MSX2++ with the V9968 video chip: one cartridge image, free to download at <a href="https://msx.hirahira.keepcalm.fun/">msx.hirahira.keepcalm.fun</a>.</dd>
-        <dt>What does “hira hira” mean?</dt>
-        <dd>It is a Japanese mimetic word for something light and thin fluttering in the air, like falling petals, a butterfly or a waved handkerchief.</dd>
+        <div><dt>Is HiraHira free?</dt>
+        <dd>Yes. It runs in your browser, with no download, no account and no ads.</dd></div>
+        <div><dt>Which browsers does it work in?</dt>
+        <dd>Any browser with WebGPU: recent versions of Chrome and Edge, Safari 26 or later on Mac, iPhone and iPad, and Firefox where WebGPU is turned on. Older browsers that lack WebGPU cannot run the game. On phones and tablets you play with gestures and tap the petals and the menu.</dd></div>
+        <div><dt>Can I lose?</dt>
+        <dd>Not really. When the board fills to the top, the wind sweeps it clean, half of the small garden is lost and the season goes on. Only today's garden ends there, or after its hundred pairs. What you scored since the last sweep is final: if it is among the ten best for your number of blossoms, you type three initials first, as on the old arcade cabinets. The best one is always beside your score, as <em>HI</em>, and the Scores petal on the pond shows the tables.</dd></div>
+        <div><dt>Why do I hear no sound?</dt>
+        <dd>Browsers only allow sound after you interact with the page: press any key or tap the screen once the game has loaded. <kbd>M</kbd>, or the Sound row of the menu, turns all sound on and off; the Ambience row, with its sleeping bird, turns off only the ambience.</dd></div>
+        <div><dt>Is there a version for the Amiga?</dt>
+        <dd>Yes: HiraHira for the Amiga 1200 with the AGA chipset, on two floppy disks, free to download or to play in an emulator at <a href="https://amiga.hirahira.keepcalm.fun/">amiga.hirahira.keepcalm.fun</a>. Same garden, same rules, today's garden included, 640×512 interlaced.</dd></div>
+        <div><dt>And for the MSX?</dt>
+        <dd>Yes, for the MSX2++ with the V9968 video chip: one cartridge image, free to download at <a href="https://msx.hirahira.keepcalm.fun/">msx.hirahira.keepcalm.fun</a>.</dd></div>
+        <div><dt>What does “hira hira” mean?</dt>
+        <dd>It is a Japanese mimetic word for something light and thin fluttering in the air, like falling petals, a butterfly or a waved handkerchief.</dd></div>
+        <div id="statistics"><dt>What does the game record?</dt>
+        <dd>How long games last, which machines play them and which browsers cannot, in small anonymous notes: no cookie, no identifier, nothing stored for it in your browser. <a href="/statistics">Every field is on its own page</a>.</dd></div>
       </dl>
-    </div>
-  </section>
-
-  <section id="statistics" class="guide">
-    <div class="head">
-      <h2>Statistics</h2>
-      <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
-    </div>
-    <div class="body">
-    <div class="text">
-      <h3>What the note of a game says</h3>
-      <ul class="dots-list">
-{% for field in game.statistics.fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
-{% endif %}{% endfor %}
-      </ul>
-      <h3>What the note of the page says</h3>
-      <ul class="dots-list">
-{% for field in game.statistics.opening_fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
-{% endif %}{% endfor %}
-      </ul>
-      <p>Games longer than {{ game.statistics.most_minutes }} minutes count as {{ game.statistics.most_minutes }}. The Amiga site sends only how long its play page was open.</p>
-      <h3>What it never says</h3>
-      <ul class="dots-list">
-        <li>Your IP address: the server reads the notes and keeps only their fields.</li>
-        <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
-        <li>Your initials, your high scores or your settings.</li>
-      </ul>
-      <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
-    </div>
-    </div>
   </section>
 
   <section class="cover end">
@@ -273,7 +250,7 @@
     <h2>The plates are still. The garden is not.</h2>
     <p class="do"><a class="button" href="/play">Play in the browser</a> <a href="https://amiga.hirahira.keepcalm.fun/">On the Amiga</a> <a href="https://msx.hirahira.keepcalm.fun/">On the MSX</a></p>
     </div>
-    <figure>{{ <garden season="winter" alt={seasons.winter.picture} sizes="(width < 64rem) 100vw, 60vw" eager={false}/> }}</figure>
+    <figure>{{ <today_garden later={2} season="winter" alt={seasons.winter.picture} sizes="(width < 64rem) 100vw, 60vw" eager={false}/> }}</figure>
   </section>
 
 </main>

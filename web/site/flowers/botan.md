@@ -30,6 +30,6 @@ It is the crimson flower of spring, in play from three kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md) [After Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md)
+[Before Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md) [After Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/botan>

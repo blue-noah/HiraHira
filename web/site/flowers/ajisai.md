@@ -30,6 +30,6 @@ It is the blue flower of summer, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md) [After Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
+[Before Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md) [After Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ajisai>

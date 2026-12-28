@@ -1,3 +1,7 @@
+@layer tokens {
+  :root { --water: #d5e9ee; --pad: #78a47a; --vein: #a9d0a4; }
+  @media screen and (prefers-color-scheme: dark) { :root { --water: #153a43; --pad: #49734c; --vein: #759e71; } }
+}
 @layer components {
   .lost {
     display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: clamp(1.5rem, 5vw, 6rem); align-items: center; min-height: calc(100dvh - var(--bar) - 9rem);
@@ -8,11 +12,11 @@
   }
   .empty-pond {
     width: 100%; height: auto;
-    & .water { fill: light-dark(oklch(92% 0.022 215), oklch(33% 0.04 215)); stroke: var(--line); stroke-width: 1.2; }
+    & .water { fill: var(--water); stroke: var(--line); stroke-width: 1.2; }
     & .ripple { fill: none; stroke: var(--bar-blue); stroke-width: 0.8; opacity: 0.6; }
-    & .pad path { fill: light-dark(oklch(68% 0.07 145), oklch(52% 0.07 145)); }
-    & .pad .vein { fill: none; stroke: light-dark(oklch(82% 0.05 140), oklch(66% 0.07 140)); stroke-width: 0.7; stroke-linecap: round; }
-    & .body { fill: oklch(98% 0.008 80); stroke: light-dark(oklch(78% 0.02 230), transparent); stroke-width: 0.6; }
+    & .pad path { fill: var(--pad); }
+    & .pad .vein { fill: none; stroke: var(--vein); stroke-width: 0.7; stroke-linecap: round; }
+    & .body { fill: oklch(98% 0.008 80); stroke: var(--line); stroke-width: 0.6; }
     & .patch { fill: oklch(60% 0.16 30); }
     & .fin { fill: oklch(98% 0.008 80 / 0.7); }
     & .swim { transform-origin: 100px 100px; }

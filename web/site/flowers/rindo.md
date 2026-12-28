@@ -30,6 +30,6 @@ It is the blue flower of autumn, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md) [After Higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
+[Before Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md) [After Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/rindo>

@@ -8,13 +8,13 @@ import { load } from "../stats/load.mjs";
 
 const read = path => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const game = JSON.parse(await read("site/data/game.json"));
-const [home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost] = await Promise.all([
-  "site/index", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
+const [home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost] = await Promise.all([
+  "site/index", "site/statistics", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
   "msx/play", "msx/404",
 ].map(page => read(`web/${page}.html`)));
 const flowers = game.seasons.flatMap(season => season.flowers);
 const flowerPages = Object.fromEntries(await Promise.all(flowers.map(async ({ slug }) => [slug, await read(`web/site/flowers/${slug}.html`)])));
-const PAGES = { ...flowerPages, home, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
+const PAGES = { ...flowerPages, home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
 
 const count = (text, part) => text.split(part).length - 1;
 /// The text of a decision, by the start of its file's name.
@@ -66,6 +66,48 @@ test("the calendar draws every flower in the months its card tells", () => {
   }
 });
 
+test("the bars of the calendar stand out on the page by 3 to 1, light and dark", async () => {
+  const luminance = colour => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16) / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)).reduce((sum, part, at) => sum + part * [0.2126, 0.7152, 0.0722][at], 0);
+  const pages = matches(home, /--page: (#\w{6})/g);
+  const bars = [...home.matchAll(/--day-of: (#\w{6}); --night-of: (#\w{6})/g)];
+  assert.equal(pages.length, 2);
+  assert.equal(bars.length, flowers.length);
+  for (const [, ...both] of bars) both.forEach((bar, dark) => {
+    const [low, high] = [luminance(bar), luminance(pages[dark])].sort((one, two) => one - two);
+    assert.ok((high + 0.05) / (low + 0.05) >= 3, `${bar} on ${pages[dark]}`);
+  });
+});
+
+test("the title pond has a petal for every choice of the game", async () => {
+  const pond = home.split('id="pond"')[1].split("</section>")[0];
+  assert.equal(game.choices.length, 5);
+  assert.ok(pond.includes("Five petals") && pond.includes("with five large petals"));
+  for (const { label } of game.choices) {
+    assert.ok(pond.includes(`<strong>${label}</strong>`), label);
+    assert.ok(new RegExp(`alt="[^"]*${label}`).test(pond), label);
+    assert.ok(new RegExp(`Take the chosen petal:[^<]*${label}`).test(pond), label);
+  }
+});
+
+test("the flowers' pages follow one another as in the calendar", () => {
+  const year = matches(home, /popovertarget="blossom-([\w-]+)">/g);
+  assert.equal(new Set(year).size, 24);
+  year.forEach((slug, at) => {
+    const [before] = matches(flowerPages[slug], /href="\/flowers\/([\w-]+)" rel="prev"/g);
+    const [after] = matches(flowerPages[slug], /href="\/flowers\/([\w-]+)" rel="next"/g);
+    assert.deepEqual([before, after], [year.at(at - 1), year[(at + 1) % 24]], slug);
+  });
+});
+
+test("the statistics have their page, in Markdown too, and the old anchor leads to it", async () => {
+  const [page, markdown, sitemap, llms] = await Promise.all(["statistics.html", "statistics.md", "sitemap.xml", "llms.txt"].map(name => read(`web/site/${name}`)));
+  for (const [field] of [...game.statistics.fields.slice(1), ...game.statistics.opening_fields.slice(1)]) {
+    assert.ok(page.includes(`<code>${field}</code>`) && markdown.includes(`\`${field}\``), field);
+  }
+  assert.ok(sitemap.includes("<loc>https://hirahira.keepcalm.fun/statistics</loc>") && llms.includes("/statistics.md"));
+  assert.match(home, /id="statistics">(?:(?!<\/div>)[\s\S])*href="\/statistics"/);
+});
+
 test("the numbers of the plates are those of the code and of the decisions", async () => {
   const plate = id => home.split(`id="${id}" aria-labelledby`)[1].split("</section>")[0];
   // The petal's triangles, drawn one by one.
@@ -74,16 +116,30 @@ test("the numbers of the plates are those of the code and of the decisions", asy
   const [shader, colours] = [await read("crates/hirahira_render/src/petal.wgsl"), plate("petal")];
   for (const line of matches(colours, /<pre><code>([\s\S]*?)<\/code>/g)[0].split("\n")) assert.ok(shader.includes(line), line);
   assert.ok(shader.includes("const MIDDLE: f32 = 0.45;") && colours.includes("the middle one at 45%"));
+  // The coats in the order of the shader, in the page and in its Markdown.
+  const coats = ["Shape", "Colour", "Brush", "Rim", "Light"];
+  assert.deepEqual(matches(plate("petal"), /<h3>(.*?)<\/h3>/g), coats);
+  const steps = ["var colour = mix(", "let stroke = ", "let rim = ", "let highlight = "].map(step => shader.indexOf(step));
+  assert.ok(steps.every((step, index) => step > (steps[index - 1] ?? 0)), `the shader paints in another order: ${steps}`);
+  const told = (await read("web/site/index.md")).split("## One petal in five coats")[1].split("## One seed")[0];
+  assert.deepEqual([...told.matchAll(/^#+ (.*)$/gm)].map(([, name]) => name), coats);
+  // Each figure adds one coat to the one before it.
+  const [flat, brushed, rimmed, lit] = matches(plate("petal"), /<li><svg[^>]*>([\s\S]*?)<\/svg>/g).slice(1);
+  assert.ok(brushed.startsWith(flat) && rimmed.startsWith(brushed) && lit.startsWith(rimmed));
+  assert.ok(brushed.includes("#brush") && !brushed.includes("#soft") && rimmed.includes("#soft") && lit.includes("#hl"));
   // The seed and its hashes.
   const [conformance, msx, amiga] = await Promise.all(["0025-", "0038-", "0024-"].map(decision));
-  for (const [text, page] of [["8007f19c", "8007f19c"], ["seed 2026", "seed 2026"], ["20 000 ticks", "20,000 ticks"], ["seven errors", "seven faults"]]) {
+  for (const [text, page] of [["8007f19c", "<strong>WebAssembly</strong> <code>8007f19c"], ["seed 2026", "seed 2026"], ["20 000 ticks", "20,000 ticks"], ["seven errors", "seven faults"]]) {
     assert.ok(conformance.includes(text) && plate("seed").includes(page), text);
   }
   assert.ok(amiga.includes("367c0065") && plate("seed").includes("367c0065"));
   // The copper: as many rows of swatches as sets, in the header of the painting.
   const painting = await readFile(new URL("../../assets/build/amiga/garden-spring.hhp", import.meta.url));
-  assert.equal(count(plate("copper"), "<rect"), painting.readUInt16BE(14) * painting.readUInt16BE(18));
+  assert.equal(count(plate("copper"), '<i style="background'), painting.readUInt16BE(14) * painting.readUInt16BE(18));
   assert.ok(plate("copper").includes(`Every ${painting.readUInt16BE(10)} rows`) && painting.readUInt16BE(14) === 17);
+  // Each set beside the rows that use it: loaded at band k - 1, over at band k + 1, in two groups in
+  // turn; the first only in the first band (assets/build/amiga/README.md).
+  assert.deepEqual(matches(plate("copper"), /grid-area: (.*?)"/g), Array.from({ length: 17 }, (_, k) => (k === 0 ? "1 / 2 / 2" : `${k} / ${k % 2 === 1 ? 1 : 2} / ${Math.min(k + 2, 17)}`)));
   // The Z80's ticks.
   for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 ms", "1.2 s"]) assert.ok(msx.includes(time), time);
   for (const time of ["19.7 ms", "16.7 ms", "3.6 ms", "94 milliseconds", "1.2 seconds"]) assert.ok(plate("z80").includes(time), time);
@@ -92,7 +148,7 @@ test("the numbers of the plates are those of the code and of the decisions", asy
 test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
   const address = "https://hirahira.keepcalm.fun/";
   const [map, llms] = [await read("web/site/sitemap.xml"), await read("web/site/llms.txt")];
-  assert.equal(count(map, "<loc>"), flowers.length + 1);
+  assert.equal(count(map, "<loc>"), flowers.length + 2);
   for (const { slug } of flowers) {
     const page = flowerPages[slug];
     const story = matches(card(slug), /<\/p>\s*<p>(.*?)<\/p>/g)[0];
@@ -166,8 +222,9 @@ test("the statistics' script and the endpoint share the game's lists, and the pa
   for (const name of shared) assert.deepEqual(script[name], endpoint[name], name);
   assert.ok((await read("web/cloudflare/functions/api/stats.js")).includes(`{0,${script.ARCH_LENGTH - 1}}`));
   assert.equal(script.VERSION, game.version);
-  for (const field of [...script.FIELDS.slice(1), ...script.OPENING_FIELDS.slice(1)]) assert.ok(home.includes(`<li><code>${field}</code>: `), field);
-  assert.ok(home.includes("Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent"));
+  const told = await read("web/site/statistics.html");
+  for (const field of [...script.FIELDS.slice(1), ...script.OPENING_FIELDS.slice(1)]) assert.ok(told.includes(`<li><code>${field}</code>: `), field);
+  assert.ok(told.includes("Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent"));
 });
 
 test("every check of the status page has its probe", () => {

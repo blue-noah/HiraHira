@@ -209,7 +209,7 @@ try {
   const SIZES = [[320, 568], [360, 640], [390, 844], [768, 1024], [844, 390], [1024, 768], [1280, 560], [1440, 900], [1920, 1080], [2560, 1440], [5120, 2880]];
   for (const group of [0, 1, 2]) await Promise.all(SIZES.filter((_, index) => index % 3 === group).map(([width, height]) => part({ title: `the texts at ${width}×${height}`, options: { viewport: { width, height } } }, async (context) => {
     const page = await context.newPage();
-    for (const path of ['/', '/flowers/shumeigiku', '/status', '/nowhere']) {
+    for (const path of ['/', '/flowers/shumeigiku', '/statistics', '/status', '/nowhere']) {
       await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
       const found = await page.evaluate(untidy);
@@ -275,14 +275,14 @@ try {
     await part({ title: `the anchors at ${name}`, options }, async (context) => {
       const { page } = await open(context, '/');
       await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
-      const anchors = await page.locator('#site-menu a').evaluateAll((links) => links.map((link) => link.getAttribute('href').slice(2)));
-      check('/ has every place of its contents', anchors.length === 14, anchors.join(' '));
-      for (const anchor of [...anchors, 'flowers']) {
+      const anchors = await page.locator('#site-menu a[href^="/#"]').evaluateAll((links) => links.map((link) => link.getAttribute('href').slice(2)));
+      check('/ has every place of its contents', anchors.length === 13, anchors.join(' '));
+      for (const anchor of [...anchors, 'flowers', 'statistics']) {
         const [menu, section, first] = await page.evaluate((anchor) => {
           location.hash = anchor;
           const target = document.getElementById(anchor);
           const top = (element) => element.getBoundingClientRect();
-          return [top(document.querySelector('header.top')).bottom, top(target).top, top(target.querySelector('h2, .today')).top];
+          return [top(document.querySelector('header.top')).bottom, top(target).top, top(target.querySelector('h2, .today, dt')).top];
         }, anchor);
         check(`/#${anchor} opens right under the bar at ${name} (L7)`, Math.abs(section - menu) < 2 && first >= menu, `${menu} ${section} ${first}`);
       }
@@ -326,13 +326,60 @@ try {
     }
   });
 
+  // The cover is the garden of the season, as in the game, and only that picture is asked for (P6b).
+  await part({ title: 'the cover', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const page = await context.newPage();
+    const asked = [];
+    page.on('request', (request) => { if (/garden-/.test(request.url())) asked.push(request.url().match(/garden-(\w+)/)[1]); });
+    for (const [day, season] of [['2026-03-01', 'spring'], ['2026-08-31', 'summer'], ['2026-09-01', 'autumn'], ['2026-12-01', 'winter'], ['2027-02-28', 'winter']]) {
+      asked.length = 0;
+      await page.clock.setFixedTime(new Date(`${day}T12:00:00`));
+      await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+      check(`/ on ${day} opens on the garden in ${season}, and asks for no other`, asked.join(' ') === season && (await page.locator('.cover img').first().getAttribute('alt')).includes(season), asked.join(' '));
+    }
+  });
+  // The bars tell months: they have their length wherever the page is, never less.
+  await part({ title: 'the bars', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
+    const { page } = await open(context, '/');
+    const short = await page.evaluate(async () => {
+      const found = new Set();
+      const calendar = document.querySelector('.cal');
+      for (let at = calendar.offsetTop - innerHeight; at < calendar.offsetTop + calendar.offsetHeight; at += 150) {
+        scrollTo({ top: at, behavior: 'instant' });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        for (const bar of document.querySelectorAll('.bar i')) {
+          const months = bar.style.getPropertyValue('--b') - bar.style.getPropertyValue('--a');
+          if (Math.abs(bar.getBoundingClientRect().width / bar.parentElement.clientWidth - months / 12) > 0.005) found.add(bar.closest('li').querySelector('b').textContent);
+        }
+      }
+      return [...found];
+    });
+    check('/ draws every bar whole at every point of the scroll (M3)', short.length === 0, short.join(' '));
+  });
+  // Every card fits a phone with its button to close it, or keeps the button in sight.
+  await part({ title: 'the cards on a phone', options: phone }, async (context) => {
+    const { page } = await open(context, '/');
+    const hidden = await page.evaluate(async () => {
+      const found = [];
+      for (const card of document.querySelectorAll('.card')) {
+        card.showPopover();
+        await new Promise((done) => setTimeout(done, 20));
+        const [button, box] = [card.querySelector('.close').getBoundingClientRect(), card.getBoundingClientRect()];
+        if (button.bottom > Math.min(box.bottom, innerHeight) + 1 || card.scrollHeight > card.clientHeight + 1) found.push(`${card.id} ${card.scrollHeight - card.clientHeight}`);
+        card.hidePopover();
+      }
+      return found;
+    });
+    check('/ shows every card whole on a phone, with its button (K4)', hidden.length === 0, hidden.join(', '));
+  });
+
   // What the scroll brings in is all there once it is in the middle of the window (M3).
   await part({ title: 'the plates as they arrive', options: { viewport: { width: 1280, height: 900 } } }, async (context) => {
     const { page, errors } = await open(context, '/');
     await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
     const faded = await page.evaluate(async () => {
       const found = [];
-      for (const one of document.querySelectorAll('.coats li, .plate > .text, .bar i')) {
+      for (const one of document.querySelectorAll('.coats li, .plate > .text')) {
         one.scrollIntoView({ block: one.offsetHeight > innerHeight ? 'start' : 'center' });
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         const { opacity, scale } = getComputedStyle(one);
@@ -398,7 +445,7 @@ try {
     return found;
   };
   for (const colorScheme of ['light', 'dark']) await part({ title: `contrast and the flowers, ${colorScheme}`, options: { ...phone, colorScheme } }, async (context) => {
-    for (const path of ['/', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
+    for (const path of ['/', '/statistics', '/status', '/flowers/sakura', '/flowers/hasu', '/flowers/kiku', '/flowers/ryu-no-tama']) {
       const { page, errors, response } = await open(context, path);
       check(`${path} answers 200`, response.status() === 200, String(response.status()));
       const found = await page.evaluate(faint);

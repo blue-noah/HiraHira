@@ -30,6 +30,6 @@ It is the pink flower of spring, in play from five kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md) [After Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md)
+[Before Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md) [After Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/sakura>

@@ -30,6 +30,6 @@ It is the violet flower of autumn, in play from six kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md) [After Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
+[Before Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md) [After Rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hagi>

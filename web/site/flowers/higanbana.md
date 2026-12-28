@@ -30,6 +30,6 @@ It is the crimson flower of autumn, in play from three kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Rindō](https://hirahira.keepcalm.fun/flowers/rindo.md) [After Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
+[Before Kosumosu](https://hirahira.keepcalm.fun/flowers/kosumosu.md) [After Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/higanbana>

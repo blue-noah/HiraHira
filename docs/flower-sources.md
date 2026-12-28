@@ -442,6 +442,7 @@ The JSON-LD (`VideoGame`) describes only the game and contains no botanical or h
 - "It grew wild around Kibune" became "Long ago it came from China and ran wild; it was common around Kibune". It is a plant that came from China and went wild, not a native one.
 - "a popular garden variety" became "a garden variety": "popular" is not verified.
 - 19 December 2026: "it is an anemone" became "it is no chrysanthemum but a Japanese anemone, of the buttercup family", because the accepted genus is now *Eriocapitella*, not *Anemone*. The catalogue had gone back to *Anemone hupehensis* var. *japonica* when the site began to be written from it: it is *Eriocapitella japonica* again, without the synonym.
+- 28 December 2026: added that the light of the game's autumn turns the drawing cream: it is about the game, not the plant.
 - 19 December 2026: "the white form drawn here is a garden variety" became "the white form with few sepals drawn here is one of the garden hybrids sold under its name". The plant itself is double, with many pale red-purple petal-like sepals; white flowers with few sepals belong to hybrids with other species, which have confused the name.
   - https://ja.wikipedia.org/wiki/シュウメイギク (「多数の赤紫色の花弁状の萼片」, 「他種との交配品種が市販されるようになり、弁数が少ない品種や白色の品種が多く栽培されて名称の混乱が見られる」)
   - https://kotobank.jp/word/%E7%A7%8B%E6%98%8E%E8%8F%8A-527721 (Nihon Kokugo Daijiten: 「淡紅紫色で、径約五センチメートルの八重咲きの花」)

@@ -15,7 +15,8 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 
 | Page | Path | Purpose | Indexed |
 | --- | --- | --- | --- |
-| Landing | `/` (`index.html`) | an atlas in six plates (ADR 0051): the cherry, the year with its 24 flowers, the petal, the seed, the copper, the bytes; then the four versions, what HiraHira is, how to play, the title pond, the seasons, questions, statistics | yes |
+| Landing | `/` (`index.html`) | an atlas in six plates (ADR 0051): the cherry, the year with its 24 flowers, the petal, the seed, the copper, the bytes; then the four versions, what HiraHira is, how to play, the title pond, the seasons, questions | yes |
+| Statistics | `/statistics` (`statistics.html`) | what the game records, field by field (ADR 0034) | yes |
 | Flower | `/flowers/<name>` (24 pages) | a flower's drawing, months and story, its place in the game | yes |
 | Game | `/play` (`play.html`) | the game itself; a card when WebGPU is missing | no (`noindex`) |
 | Web Platform Status | `/status` (`status.html`) | checks, live in the visitor's browser, what the game needs | no (`noindex`) |
@@ -52,7 +53,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | # | Requirement | Measure |
 | --- | --- | --- |
 | A1 | Lighthouse Accessibility on every page | ≥ 95 |
-| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/`, `/status` and a flower of each season, light and dark |
+| A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/`, `/statistics`, `/status` and a flower of each season, light and dark |
 | A3 | One `<h1>` per page and no skipped heading level | checked by the smoke test |
 | A4 | Landmarks: a `<header>` with the `<nav>`, one `<main>`, a `<footer>` | checked by the smoke test |
 | A5 | Every image has an `alt`: descriptive for content, empty for decoration | `web/smoke/pages.test.mjs` |
@@ -75,7 +76,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | --- | --- | --- |
 | M1 | With `prefers-reduced-motion: reduce` nothing animates: no smooth scroll, no entrance animation, no view transition | smoke test |
 | M2 | Smooth scrolling only under `prefers-reduced-motion: no-preference` | in the stylesheet |
-| M3 | The figures arrive with the page's scroll (`animation-timeline`) only under `no-preference` and where supported, and are whole in the middle of the window; elsewhere they are still and whole. The line of today is in its place | smoke test |
+| M3 | The figures arrive with the page's scroll (`animation-timeline`) only under `no-preference` and where supported, and are whole in the middle of the window; elsewhere they are still and whole. The bars of the months never move, and the line of today is in its place | smoke test |
 | M4 | Nothing of the first screen moves | in the stylesheet |
 
 ### 2.5 Layout
@@ -98,8 +99,8 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | S2 | `/` has a title, a description, a canonical URL, Open Graph and Twitter cards, and schema.org `VideoGame` data | in the template |
 | S3 | `/play`, `/status` and `/404` are `noindex` | in the templates |
 | S4 | Unknown paths answer with status 404, not with the landing page | `404.html`, smoke test |
-| S5 | `sitemap.xml` lists `/` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
-| S7 | `/` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
+| S5 | `sitemap.xml` lists `/`, `/statistics` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
+| S7 | `/`, `/statistics` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
 | S6 | Every page names its icons: `favicon.svg` (the game's sakura, vector), `favicon.ico` (16, 32, 48 px) for browsers without SVG favicons, `apple-touch-icon.png` (180 px on washi); the main site also `site.webmanifest`, with 192 and 512 px icons and a maskable one | in the templates; the raster icons drawn from the SVGs by `scripts/site-icons.sh` |
 
 ### 2.7 Correctness and upkeep
@@ -122,7 +123,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 - **Zola.** The project is in `site/`: the site's own words in `data/*.toml`, keyed by the game's names, the pages in `templates`, the stylesheets in `styles`, the Amiga site's in their `amiga` folders. `make site` (`scripts/site.sh write`) writes the pages into `web/site`, `web/amiga` and `web/msx`, where they are committed; `make site-check` says which are out of date. The address of every linked file carries the fingerprint of its content. A blossom without its note, a note without its blossom and a menu's row without its words stop the build.
 - **Blossom images.** Each blossom is drawn from its rig: every element is the shape's Bézier outline, placed with the same pose the renderer gives the open flower at rest, and filled with the three-colour gradient of the shader (base, body at 45%, tip) and its darker rim, under the season's light. The brush texture of the shader is not reproduced: an SVG filter for it would cost more to paint than the images weigh.
 - **Fonts.** Newsreader, Hanken Grotesk and Shippori Mincho on the main site (ADR 0051), Shippori Antique on `/play`, EB Garamond Regular, the game's font (ADR 0021), on the two ports', as WOFF2 subsets with the macron vowels of the romanised names, by `scripts/site-fonts.sh`. The ports use theirs in headings only.
-- **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the contents and the blossom cards; view timelines for the figures, under `prefers-reduced-motion: no-preference`; MathML for the curve's formula; `light-dark()` for the two palettes; speculation rules for the flowers' pages; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
+- **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the contents and the blossom cards; view timelines for the figures, under `prefers-reduced-motion: no-preference`; MathML for the curve's formula; speculation rules for the flowers' pages; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
 - **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site`, `web/amiga` and `web/msx` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
 
 ### 3.1 The move to Zola

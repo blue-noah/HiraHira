@@ -30,6 +30,6 @@ It is the violet flower of summer, in play from six kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md) [After Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md)
+[Before Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md) [After Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/hanashobu>

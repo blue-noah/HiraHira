@@ -30,6 +30,6 @@ It is the crimson flower of winter, in play from three kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md) [After Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
+[Before Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md) [After Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kantsubaki>

@@ -30,6 +30,6 @@ It is the yellow flower of autumn, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md) [After Rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
+[Before Higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md) [After Ryū no tama](https://hirahira.keepcalm.fun/flowers/ryu-no-tama.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kiku>

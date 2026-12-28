@@ -30,6 +30,6 @@ It is the yellow flower of spring, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md) [After Nemofira](https://hirahira.keepcalm.fun/flowers/nemofira.md)
+[Before Ume](https://hirahira.keepcalm.fun/flowers/ume.md) [After Asebi](https://hirahira.keepcalm.fun/flowers/asebi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/rengyo>

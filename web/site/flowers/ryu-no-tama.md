@@ -30,6 +30,6 @@ It is the blue flower of winter, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md) [After Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
+[Before Kiku](https://hirahira.keepcalm.fun/flowers/kiku.md) [After Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/ryu-no-tama>

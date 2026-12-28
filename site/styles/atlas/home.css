@@ -21,10 +21,15 @@
     & > .body { display: grid; gap: 2.2rem; container: body / inline-size; }
   }
   .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
+  /* The heading and its words side by side, and under them the whole width. */
+  .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
+  /* The pond is 960 pixels wide: no wider than it is drawn. */
+  .beside { display: grid; grid-template-columns: minmax(0, min(58%, 960px)) minmax(0, 1fr); gap: 1.6rem clamp(2rem, 4vw, 7rem); align-items: center; & > div { display: grid; gap: 1.2rem; justify-items: start; } }
   figcaption { margin-top: 0.7rem; }
   @media (width < 64rem) {
-    .plate, #sakura, .cover, .guide { grid-template-columns: minmax(0, 1fr); }
+    .plate, #sakura, .cover, .guide, .stack > .head, .beside { grid-template-columns: minmax(0, 1fr); }
     /* On one column: the title, the figure, the words. */
+    .beside > div { order: -1; }
     .plate { gap: 1.15em; }
     .plate > .text { display: contents; }
     .plate > .text > * { order: 2; }
@@ -64,7 +69,8 @@
     &[hidden] { display: none; }
   }
   /* As wide as the page at most, however big the letters. */
-  math { font-size: min(1.1em, 6.4vw); margin-block: 0.3em; max-width: 100%; }
+  /* In a font for formulas, where there is one: the text's own has no measures for them. */
+  math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Noto Sans Math", math; font-size: min(1.1em, 5.6vw); margin-block: 0.3em; max-width: 100%; & munderover > :not(mo) { padding-block: 0.16em; } }
 
   /* Plate II. The name has a column of its own and the bar another; on a phone the bar goes under it. */
   .cal {
@@ -73,7 +79,8 @@
     & > section { padding: 0; border: 0; }
     & h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; padding: 2.2rem 0 0.6rem; font: 1.7rem/1.2 var(--display); & small { font: 0.95rem/1.5 var(--label); color: var(--soft); } & span { color: var(--rose); } }
     & ul { list-style: none; padding: 0; }
-    & .months { position: sticky; top: var(--bar); z-index: 2; margin-left: var(--lead); padding-block: 0.5rem; background: var(--page); color: var(--soft); font-size: min(0.95rem, 2.2vw); }
+    /* As wide as the calendar, so that a heading goes under it whole. */
+    & .months { position: sticky; top: calc(var(--bar) + 1px); z-index: 2; padding: 0.5rem 0 0.5rem var(--lead); background: var(--page); color: var(--soft); font-size: min(0.95rem, 2.2vw); }
     & .months, & .bar { display: grid; grid-template-columns: repeat(12, 1fr); }
     & .row {
       display: grid; grid-template-columns: var(--picture) var(--name) 1fr; gap: 1rem; align-items: center; width: 100%; padding: 0.3rem 0;
@@ -85,8 +92,8 @@
       & em { font-style: normal; font-size: 0.92rem; line-height: 1.35; color: var(--soft); display: flex; flex-wrap: wrap; column-gap: 0.8em; overflow-wrap: anywhere; }
     }
     & .bar {
-      position: relative; height: 2.2rem; background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px calc(100% / 12));
-      & i { position: absolute; inset-block: 0.72rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--bar-blue); border-radius: 99px; }
+      position: relative; height: 2.2rem; background: var(--ticks);
+      & i { position: absolute; inset-block: 0.72rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--of); border-radius: 99px; }
     }
     /* Today: a line in every bar, once the script knows the day. */
     &.dated .bar::after { content: ""; position: absolute; inset-block: 0; left: calc(var(--day) / 12 * 100%); border-left: 2px solid var(--rose); }
@@ -96,13 +103,13 @@
   @media (width < 48rem) {
     .cal {
       --picture: 2.8rem;
-      & .months { margin-left: 0; font-size: min(0.95rem, 4.4vw); }
+      & .months { padding-left: 0; font-size: min(0.95rem, 4.4vw); }
       & .row { grid-template-columns: var(--picture) minmax(0, 1fr); gap: 0.2rem 1rem; padding-block: 0.6rem; }
       & .bar { grid-column: 1 / -1; height: 1.3rem; & i { inset-block: 0.35rem; } }
     }
   }
   .card {
-    margin: auto; border: 1px solid var(--line); background: var(--leaf); color: var(--ink); width: min(54rem, 92vw); max-height: 88dvh; overflow: auto;
+    margin: auto; border: 1px solid var(--line); background: var(--leaf); color: var(--ink); width: min(54rem, 92vw); max-height: 92dvh; overflow: auto;
     padding: clamp(1.4rem, 3vw, 3rem); font: 1.05rem/1.6 var(--text); box-shadow: 0 2rem 6rem oklch(25% 0.04 240 / 0.28);
     grid-template-columns: 1fr 1.5fr; gap: 2.4rem; align-items: center;
     & h4 { font: 2.6rem/1.1 var(--display); }
@@ -110,16 +117,16 @@
     & .lat { color: var(--soft); margin-block: 0.3em 1em; }
     & img { width: 100%; }
     & .do { margin-top: 1.2rem; }
-    & .close { font: 600 0.95em/1.2 var(--label); background: none; color: inherit; border: 1px solid var(--line); border-radius: 3px; padding: 0.8em 1.3em; cursor: pointer; &:hover { color: var(--rose); } }
+    & .close { position: sticky; bottom: 0; margin-top: 0.7rem; font: 600 0.95em/1.2 var(--label); background: var(--leaf); color: inherit; border: 1px solid var(--line); border-radius: 3px; padding: 0.8em 1.3em; cursor: pointer; &:hover { color: var(--rose); } }
     &:popover-open { display: grid; }
     &::backdrop { background: oklch(30% 0.03 240 / 0.32); }
-    @media (width < 40rem) { grid-template-columns: minmax(0, 1fr); gap: 1rem; & img { width: 9rem; } }
+    @media (width < 40rem) { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; padding: 1.1rem 1.2rem 1.2rem; font-size: 1rem; line-height: 1.5; & img { width: 6rem; } & h4 { font-size: 2.1rem; } & .do { margin-top: 0.4rem; } }
   }
 
   /* Plate III. */
   .coats {
     list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: clamp(1rem, 3vw, 4rem); margin-block: 3.4rem;
-    & .tri { fill: color-mix(in oklch, var(--blue) 10%, transparent); stroke: var(--blue); stroke-width: 0.9; stroke-linejoin: round; }
+    & .tri { fill: var(--blue); fill-opacity: 0.1; stroke: var(--blue); stroke-width: 0.9; stroke-linejoin: round; }
     & svg { width: 100%; max-height: 26rem; }
     & h3 { margin-top: 1em; }
     & p { color: var(--soft); font-size: 0.93em; line-height: 1.45; }
@@ -131,20 +138,32 @@
 
   /* Plate IV. */
   .graft {
+    container-type: inline-size;
     & ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); text-align: center; font-family: var(--label); align-items: end; }
     & li { display: grid; justify-items: center; gap: 0.4rem; }
     & li img { width: min(68%, 9rem); height: auto; }
-    & strong { font-size: min(0.94em, 4.6vw); }
+    & strong { font-size: min(0.94em, 4.7cqw); }
     & code { color: var(--ink); font-size: clamp(0.72rem, 0.5rem + 0.7vw, 1rem); }
-    & .stem { width: 100%; height: clamp(5rem, 14vw, 13rem); fill: none; stroke: light-dark(#6d8a64, #8fae88); stroke-width: 2.5; }
+    & .stem { width: 100%; height: clamp(5rem, 14vw, 13rem); fill: none; stroke: var(--stem); stroke-width: 2.5; }
     & .stem path { vector-effect: non-scaling-stroke; }
     & .seed { text-align: center; font: 1em/1.4 var(--code); }
   }
 
   /* Plates V and VI. */
   .crisp { image-rendering: pixelated; width: 100%; }
-  .bands { width: 100%; & .beam { stroke: var(--ink); stroke-width: 1.4; } }
-  #copper > figure { grid-template-columns: 1fr 1.35fr; align-items: center; @media (width < 40rem) { grid-template-columns: minmax(0, 1fr); } }
+  /* The picture and its colours at the same height: 16 bands of 32 rows. A set of colours lives for two
+     bands, in one of two columns that take turns; the beam crosses them all. */
+  .screen {
+    position: relative; display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 9fr); gap: clamp(0.5rem, 1.4vw, 2rem); margin-block: 2.6rem 0.8rem;
+    & > div { position: relative; overflow: hidden; aspect-ratio: 4 / 3; }
+    /* The capture has the border of the screen around the 640 × 512 of the picture. */
+    & img { position: absolute; max-width: none; width: calc(716 / 686 * 100%); height: calc(540 / 512 * 100%); left: calc(-15 / 686 * 100%); top: calc(-14 / 512 * 100%); image-rendering: pixelated; }
+    & .sets { display: grid; grid-template: repeat(16, minmax(0, 1fr)) / 1fr 1fr; gap: 2px 4px; aspect-ratio: auto; }
+    & .sets span { display: grid; grid-template-columns: repeat(8, 1fr); }
+    & .beam { position: absolute; inset-inline: -0.6rem; top: 50%; border-top: 2px solid var(--rose); }
+    @media (width < 48rem) { & > div:first-child { aspect-ratio: 3 / 4; & img { left: -46%; width: auto; } } }
+  }
+  .columns { columns: 2 19rem; column-gap: clamp(2rem, 4vw, 6rem); margin-top: 2rem; & p { break-inside: avoid; margin-bottom: 1.15em; } }
   .mask {
     table-layout: fixed; max-width: 34rem; font-size: 1em;
     & td { border: 0; padding: 0.2rem; vertical-align: middle; }
@@ -156,7 +175,7 @@
   .budget {
     position: relative; display: grid; gap: 0.4rem; font: min(0.9em, 4vw)/1.4 var(--label); padding-bottom: 2.4em;
     & dt { color: var(--soft); }
-    & dd { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.6rem; white-space: nowrap; &::before { content: ""; width: calc(var(--ms) / 24 * 100%); height: 1.5rem; border-radius: 99px; background: color-mix(in srgb, var(--rose) 38%, var(--page)); } &.now::before { background: var(--bar-blue); } }
+    & dd { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.6rem; white-space: nowrap; &::before { content: ""; width: calc(var(--ms) / 24 * 100%); height: 1.5rem; border-radius: 99px; background: var(--bar-rose); } &.now::before { background: var(--bar-blue); } }
     /* One frame, on the same scale: 24 ms are the whole width. */
     & p { position: absolute; inset-block: 0 1.7em; left: calc(16.7 / 24 * 100%); border-left: 1.5px dashed var(--ink); & span { position: absolute; top: 100%; translate: -50% 0; white-space: nowrap; } }
   }
@@ -179,15 +198,23 @@
   #on-web:checked ~ fieldset [for="on-web"], #on-mac:checked ~ fieldset [for="on-mac"], #on-amiga:checked ~ fieldset [for="on-amiga"], #on-msx:checked ~ fieldset [for="on-msx"] { color: var(--rose); border-bottom-color: currentColor; }
   .switch:has(> input:focus-visible) fieldset { outline: 2px solid var(--blue); outline-offset: 5px; }
 
-  .steps, .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
+  .steps { list-style-position: inside; padding: 0; columns: 3 17rem; column-gap: clamp(2rem, 4vw, 6rem); & li { break-inside: avoid; padding-bottom: 1.2em; } & ::marker { color: var(--rose); } }
+  .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
   #seasons h2 { margin-bottom: 0.4em; }
-  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+  .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+    @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
     & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
     & figcaption strong { display: block; } }
   .faq a { overflow-wrap: anywhere; }
-  .faq dl { display: grid; gap: 0.4rem; & dt { font: 600 1em/1.4 var(--label); margin-top: 1.1rem; } & dt:first-child { margin-top: 0; } & dd { max-width: 40em; } }
-  #statistics .lead ~ *, #statistics p { max-width: 42em; }
-  #statistics h3 { margin-top: 1rem; }
+  .faq dl { columns: 22rem auto; column-gap: clamp(2rem, 4vw, 6rem); & > div { break-inside: avoid; padding-bottom: 1.7rem; } & dt { font: 600 1em/1.4 var(--label); margin-bottom: 0.4rem; } }
+  /* A table to look something up in, closed until then: the browser's own search opens it. */
+  .tables { border-bottom: 1px solid var(--line); }
+  details {
+    border-top: 1px solid var(--line);
+    & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
+    & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
+    & thead th { padding-top: 0; }
+  }
   .end h2 { max-width: 9em; }
 }
 
@@ -200,16 +227,16 @@
       opacity: 0; scale: 0.97; transition: opacity 0.35s, scale 0.35s, display 0.35s allow-discrete, overlay 0.35s allow-discrete;
       &:popover-open { opacity: 1; scale: 1; @starting-style { opacity: 0; scale: 0.97; } }
     }
-    .bands .beam { animation: scan 9s linear infinite; }
     /* A browser that cannot tie an animation to the scroll shows the plates as they end. */
     @supports (animation-timeline: view()) {
       .coats li, .plate > .text { animation: arrive linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
-      .bar i { transform-origin: left; animation: grow linear both; animation-timeline: view(); animation-range: entry 20% cover 30%; }
+      /* The beam goes down the picture as the page scrolls. */
+      .screen { view-timeline: --screen; }
+      .screen .beam { animation: scan linear both; animation-timeline: --screen; animation-range: contain 0% contain 100%; }
     }
   }
   @keyframes arrive { from { opacity: 0; translate: 0 2.4rem; } }
-  @keyframes scan { to { translate: 0 272px; } }
-  @keyframes grow { from { scale: 0 1; } }
+  @keyframes scan { from { top: 0; } to { top: 100%; } }
 }
 
 @layer forced {
@@ -227,9 +254,12 @@
     .plate > figure { position: static; max-width: 11cm; }
     .cover figure img { height: 8cm; }
     .cal .months { position: static; }
-    .cal .bar i, .budget dd::before, .mask .on, .bands rect { print-color-adjust: exact; }
+    .cal .bar i, .budget dd::before, .mask .on, .sets i { print-color-adjust: exact; }
     .coats, .plate > .text { animation: none; }
-    .coats li, .plate > .text, .bar i { animation: none !important; }
+    .coats li, .plate > .text, .beam { animation: none !important; }
+    /* Columns that go over the page lose their last lines in Chromium. */
+    .steps, .columns, .faq dl { columns: auto; }
+    details::details-content { display: block; content-visibility: visible; }
     .switch fieldset { display: none; }
     .switch article { display: grid; grid-template-columns: 6cm 1fr; }
   }

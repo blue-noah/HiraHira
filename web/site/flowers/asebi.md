@@ -30,6 +30,6 @@ It is the white flower of spring, in play from four kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Botan](https://hirahira.keepcalm.fun/flowers/botan.md) [After Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
+[Before Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md) [After Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/asebi>

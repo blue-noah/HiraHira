@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 VOID = {"img", "br", "meta", "link", "input", "path"}
 MARKS = {"strong": "**", "em": "*", "i": "*", "code": "`", "kbd": "`"}
-BLOCKS = {"p", "h1", "h2", "h3", "h4", "li", "dt", "dd", "caption", "figcaption", "tr"}
+BLOCKS = {"p", "h1", "h2", "h3", "h4", "li", "dt", "dd", "caption", "figcaption", "tr", "summary"}
 
 
 class Markdown(HTMLParser):
@@ -95,7 +95,7 @@ class Markdown(HTMLParser):
                 self.flush(f"{self.lists[-1]}. ")
         elif tag in ("ul", "ol"):
             self.lists.pop()
-        elif tag in ("dt", "caption"):
+        elif tag in ("dt", "caption", "summary"):
             self.flush("**", "**")
         elif tag == "tr":
             cells = self.text.strip().strip("|").split(" | ")
@@ -111,7 +111,7 @@ class Markdown(HTMLParser):
         elif tag == "a":
             # A link to a page leads to its Markdown.
             link = urljoin(self.address, href)
-            self.text += f"]({link}{'.md' if '/flowers/' in link else ''})"
+            self.text += f"]({link}{'.md' if '/flowers/' in link or link.endswith('/statistics') else ''})"
 
     def handle_data(self, data: str) -> None:
         if not self.skipped():

@@ -21,18 +21,10 @@
 
 @layer tokens {
   :root {
+    /* Plain colours and a media query, which every browser reads: a colour that a browser does not
+       know would take with it the bar, the buttons and the drawings that use it. */
     color-scheme: light dark;
-    --page: light-dark(oklch(97% 0.005 210), oklch(23.5% 0.018 235));
-    --leaf: light-dark(oklch(99.2% 0.003 210), oklch(27% 0.019 235));
-    --line: light-dark(oklch(84% 0.014 225), oklch(40% 0.02 235));
-    --ink: light-dark(oklch(31% 0.035 245), oklch(92% 0.012 220));
-    --soft: light-dark(oklch(47% 0.03 240), oklch(75% 0.022 225));
-    --rose: light-dark(oklch(50% 0.125 5), oklch(80% 0.085 5));
-    --blue: light-dark(oklch(48% 0.085 245), oklch(78% 0.07 240));
-    --bar-blue: light-dark(oklch(70% 0.055 238), oklch(55% 0.065 240));
-    --good: light-dark(oklch(43% 0.09 155), oklch(80% 0.09 155));
-    --bad: light-dark(oklch(47% 0.15 28), oklch(80% 0.1 28));
-    --poor: light-dark(oklch(46% 0.09 70), oklch(82% 0.09 80));
+    --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
 
     --text: "Newsreader", "Text fallback", Georgia, serif;
     --display: "Newsreader Display", "Display fallback", Georgia, serif;
@@ -44,5 +36,8 @@
     --rise: clamp(4rem, 8vw, 11rem);
     /* The height of the bar at the top: what a link leads to stops under it. */
     --bar: 3.4rem;
+  }
+  @media screen and (prefers-color-scheme: dark) {
+    :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
   }
 }

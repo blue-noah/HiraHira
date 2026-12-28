@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistics · HiraHira</title>
+  <meta name="description" content="What HiraHira records about its games, field by field: anonymous notes without cookies or identifiers, what they never say and how to turn them off.">
+  <link rel="canonical" href="https://hirahira.keepcalm.fun/statistics">
+  <link rel="alternate" type="text/markdown" href="/statistics.md" title="This page in Markdown">
+  <meta name="robots" content="index, follow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+
+  <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="Statistics · HiraHira">
+  <meta property="og:description" content="What HiraHira records about its games, field by field: anonymous notes without cookies or identifiers, what they never say and how to turn them off.">
+  <meta property="og:url" content="https://hirahira.keepcalm.fun/statistics">
+  <meta property="og:image" content="https://hirahira.keepcalm.fun/img/og-image.jpg?v=d3fcfe5e593a">
+  <style>
+    /* The atlas (ADR 0051). Its fonts are cut by scripts/site-fonts.sh to the characters the pages use:
+       Newsreader for the text, its display cut for the headings, its italics for the Latin names; Hanken
+       Grotesk for the labels; Shippori Mincho for the Japanese. font-display: swap never hides a text
+       while its font arrives. */
+    @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+    /* Stand in while the fonts arrive, as wide and as tall as them, so that nothing moves. */
+    @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+    @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+    @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+    @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+    /* The order of the layers: later layers win, whatever the specificity. */
+    @layer tokens, base, layout, components, motion, forced, print;
+
+    /* How far the cherry is taken apart, from 0 to 1. */
+    @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
+
+    @layer tokens {
+      :root {
+        /* Plain colours and a media query, which every browser reads: a colour that a browser does not
+           know would take with it the bar, the buttons and the drawings that use it. */
+        color-scheme: light dark;
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
+
+        --text: "Newsreader", "Text fallback", Georgia, serif;
+        --display: "Newsreader Display", "Display fallback", Georgia, serif;
+        --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+        --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+        --side: clamp(1.15rem, 5vw, 9rem);
+        --rise: clamp(4rem, 8vw, 11rem);
+        /* The height of the bar at the top: what a link leads to stops under it. */
+        --bar: 3.4rem;
+      }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
+      }
+    }
+    @layer base {
+      *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
+      html {
+        font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); /* --bar, and the line under it: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
+      }
+      @media (width > 160rem) { html { font-size: 0.82vw; } }
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body { margin: 0; overflow-x: clip; }
+      h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+      img, svg { display: block; max-width: 100%; height: auto; }
+      p, li, dd, td { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+      h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+      h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+      h3, h4 { font: 600 1em/1.35 var(--label); }
+      strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+      code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
+      kbd {
+        display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+        font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
+      }
+      [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+      main:focus { outline: none; }
+    }
+
+    @layer layout {
+      .wrap { padding-inline: var(--side); }
+      section { padding: var(--rise) var(--side); }
+      section + section { border-top: 1px solid var(--line); }
+    }
+
+    @layer components {
+      /* The months: a line one pixel wide each, placed one by one. A gradient that repeats every twelfth of
+         the width loses some of them where the twelfth is not a whole number of pixels. */
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      /* The colour of each flower, dark or light enough to be seen on the page (scripts/site-plates.py). */
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
+      .skip-link {
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+        &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+        &:hover { color: var(--page); }
+      }
+
+      /* A solid bar: what scrolls goes under it whole, and never shows through its words. */
+      header.top {
+        position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+        & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+        & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+        & .brand { font-weight: 600; margin-right: auto; }
+        & nav { display: flex; align-items: center; gap: inherit; }
+        & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+        & .play { font-weight: 600; padding-left: 0.6em; }
+        & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+        & :focus-visible { outline-offset: -4px; }
+      }
+      @media (width < 48rem) { header.top .numerals { display: none; } }
+
+      /* The contents: a native popover under the bar, so Esc and a tap outside close it and the focus
+         goes back to its button. */
+      #site-menu {
+        position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+        margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+        & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+        & ul { list-style: none; padding: 0; }
+        & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+        & li span { flex: 0 0 1.8rem; color: var(--soft); }
+        &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
+      }
+
+      .button {
+        display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+        text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+        &:hover { background: var(--rose); color: var(--page); }
+      }
+      .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+      .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+      .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+      .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+      table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+      caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+      thead th { border: 0; color: var(--soft); }
+      tbody th { font: inherit; }
+      @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+      td:has(kbd) { line-height: 1.9; }
+
+      footer {
+        border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+        & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
+      }
+    }
+
+    /* The colours are the reader's own: what was told by a ground is told by a border or by their ink. */
+    @layer forced {
+      @media (forced-colors: active) {
+        .button, .skip-link { border: 1px solid; }
+        header.top, [popover] { border-color: CanvasText; }
+      }
+    }
+
+    @layer print {
+      @media print {
+        :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+        html { font-size: 10.5pt; background: none; }
+        header.top, .skip-link, footer, .button, .slide { display: none !important; }
+        .no { break-after: avoid; }
+        section, figure, li, tr, dd { break-inside: avoid; }
+        section { break-inside: auto; }
+        h2, h3, dt { break-after: avoid; }
+      }
+    }
+
+    @page { margin: 16mm; }
+    @layer components {
+      h1 { font-size: clamp(2.6rem, 1.3rem + 4.4vw, 7rem); margin-bottom: 0.4em; }
+      h2 { font: 600 1.1em/1.35 var(--label); letter-spacing: 0; margin-bottom: 0.8rem; }
+      .notes { columns: 2 22rem; column-gap: clamp(2rem, 5vw, 9rem); margin-top: 3rem; & > div { break-inside: avoid; padding-bottom: 2.6rem; } }
+      .notes ul { padding-left: 1.2em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+      .notes p { margin-top: 1em; }
+    }
+    @layer print { @media print { .notes { columns: auto; } } }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/">HiraHira</a>
+    <nav aria-label="Main">
+      <ul class="numerals">
+        <li><a href="/#sakura" aria-label="Plate I, Cherry, taken apart" title="Cherry, taken apart">I</a></li>
+        <li><a href="/#year" aria-label="Plate II, The year, by what is in flower" title="The year, by what is in flower">II</a></li>
+        <li><a href="/#petal" aria-label="Plate III, One petal in five coats" title="One petal in five coats">III</a></li>
+        <li><a href="/#seed" aria-label="Plate IV, One seed, three gardens" title="One seed, three gardens">IV</a></li>
+        <li><a href="/#copper" aria-label="Plate V, Seventeen palettes, one picture" title="Seventeen palettes, one picture">V</a></li>
+        <li><a href="/#z80" aria-label="Plate VI, Six columns fit in a byte" title="Six columns fit in a byte">VI</a></li>
+      </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">Contents</button>
+      <div id="site-menu" popover aria-label="Contents">
+        <div>
+          <p class="group">The plates</p>
+          <ul>
+            <li><a href="/#sakura"><span aria-hidden="true">I</span>Cherry, taken apart</a></li>
+            <li><a href="/#year"><span aria-hidden="true">II</span>The year, by what is in flower</a></li>
+            <li><a href="/#petal"><span aria-hidden="true">III</span>One petal in five coats</a></li>
+            <li><a href="/#seed"><span aria-hidden="true">IV</span>One seed, three gardens</a></li>
+            <li><a href="/#copper"><span aria-hidden="true">V</span>Seventeen palettes, one picture</a></li>
+            <li><a href="/#z80"><span aria-hidden="true">VI</span>Six columns fit in a byte</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">The game</p>
+          <ul>
+            <li><a href="/#today">The garden today</a></li>
+            <li><a href="/#versions">The four machines</a></li>
+            <li><a href="/#about">What is HiraHira?</a></li>
+            <li><a href="/#how-to-play">How to play</a></li>
+            <li><a href="/#pond">The title pond</a></li>
+            <li><a href="/#seasons">Four seasons</a></li>
+            <li><a href="/#faq">Questions</a></li>
+            <li><a href="/statistics">Statistics</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+    <a class="play" href="/play">Play</a>
+  </div>
+</header>
+
+
+<main id="main" tabindex="-1">
+  <section>
+    <h1>Statistics</h1>
+    <p class="lead">To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.</p>
+    <div class="notes">
+      <div>
+        <h2>What the note of a game says</h2>
+      <ul class="dots-list">
+          <li><code>platform</code>: web, desktop or amiga-web</li>
+          <li><code>version</code>: the game's version</li>
+          <li><code>minutes</code>: how long the game was played, rounded to whole minutes</li>
+          <li><code>seasons</code>: how many seasons the game reached</li>
+          <li><code>score</code>: the score, as a band such as 1000-9999</li>
+          <li><code>fps</code>: the median frame rate, as a band such as 50-69</li>
+          <li><code>gpu_vendor</code>: the GPU's maker, such as apple or nvidia</li>
+          <li><code>gpu_arch</code>: the GPU's architecture, such as rdna-3, never its full name</li>
+          <li><code>screen</code>: the screen's long side, as a band such as 1280-1919</li>
+          <li><code>browser</code>: the browser's family, such as firefox</li>
+          <li><code>browser_major</code>: the browser's major version</li>
+          <li><code>os</code>: the system's family, such as macos</li>
+          <li><code>os_major</code>: the system's major version, when it is known</li>
+      </ul>
+      </div>
+      <div>
+        <h2>What the note of the page says</h2>
+      <ul class="dots-list">
+          <li><code>webgpu</code>: whether the browser can draw the game: ok, missing, no-adapter or failed</li>
+          <li><code>screen</code>: the screen's size, long side first, such as 1512x982</li>
+          <li><code>pixel_ratio</code>: how many of the screen's dots make one of those pixels, such as 2</li>
+          <li><code>language</code>: the browser's first language, such as it, without the country</li>
+          <li><code>browser</code>: the browser's family, such as firefox</li>
+          <li><code>browser_major</code>: the browser's major version</li>
+          <li><code>os</code>: the system's family, such as ios</li>
+          <li><code>os_major</code>: the system's major version, when it is known</li>
+      </ul>
+      <p>Games longer than 600 minutes count as 600. The Amiga site sends only how long its play page was open.</p>
+      </div>
+      <div>
+        <h2>What it never says</h2>
+      <ul class="dots-list">
+        <li>Your IP address: the server reads the notes and keeps only their fields.</li>
+        <li>Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.</li>
+        <li>Your initials, your high scores or your settings.</li>
+      </ul>
+      <p>If your browser sends <em>Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent. The Mac app sends nothing unless you turn on <strong>Statistics</strong> in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
+    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/statistics">Anonymous statistics</a></span>
+    <span>Set in <a href="/licenses/Newsreader-OFL.txt">Newsreader</a> by Production Type, <a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a> by Alfredo Marco Pradil and <a href="/licenses/ShipporiMincho-OFL.txt">Shippori Mincho</a> by FONTDASU; the game in <a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a> by Georg Duffner and Octavio Pardo. All under the SIL Open Font License.</span>
+  </div>
+</footer>
+
+<script>
+  // A link in the contents closes them, so that the section it leads to is not covered. Before
+  // printing, the pictures load, so the printed plates have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+</body>
+</html>

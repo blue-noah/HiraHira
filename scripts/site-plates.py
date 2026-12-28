@@ -49,4 +49,33 @@ colour = lambda at: "#" + painting[at : at + 3].hex()
 light = lambda text: sum(share * int(text[at : at + 2], 16) for share, at in ((0.3, 1), (0.59, 3), (0.11, 5)))
 copper = [sorted((colour(96 + 3 * (one * colours + at)) for at in range(colours)), key=light) for one in range(sets)]
 
-print(json.dumps({"triangles": len(triangles), "rings": len(rings), "mesh": mesh, "rows": word(10), "copper": copper}, indent=1))
+# The bars of the calendar: the middle colour of each flower, made darker on the light page and lighter on
+# the dark one until it stands out by 3 to 1, as WCAG asks of a drawing that says something.
+tokens = (root / "site/styles/atlas/tokens.css").read_text("utf-8")
+day, night = re.findall(r"--page: (#\w{6})", tokens)
+
+
+def luminance(text: str) -> float:
+    parts = [int(text[at : at + 2], 16) / 255 for at in (1, 3, 5)]
+    red, green, blue = (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(one: str, two: str) -> float:
+    dark, light = sorted((luminance(one), luminance(two)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+def seen(text: str, page: str, towards: int) -> str:
+    parts = [int(text[at : at + 2], 16) for at in (1, 3, 5)]
+    for step in range(101):
+        found = "#" + "".join(f"{round(part + (towards - part) * step / 100):02x}" for part in parts)
+        if contrast(found, page) >= 3.1:
+            return found
+    raise SystemExit(f"no colour of {text} stands out on {page}")
+
+
+bars = {flower["slug"]: [seen(flower["drawing"]["colours"][1], day, 0), seen(flower["drawing"]["colours"][1], night, 255)]
+        for season in game["seasons"] for flower in season["flowers"]}
+
+print(json.dumps({"bars": bars, "triangles": len(triangles), "rings": len(rings), "mesh": mesh, "rows": word(10), "copper": copper}, indent=1))

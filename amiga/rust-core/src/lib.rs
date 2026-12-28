@@ -139,8 +139,9 @@ pub fn seal(game: &Game, mut fingerprint: Fingerprint) -> u32 {
     fingerprint.0
 }
 
-/// The reference game for C: `ULONG hirahira_reference_game(void)`.
-#[cfg(target_arch = "m68k")]
+/// The reference game for C, `ULONG hirahira_reference_game(void)`, and for WebAssembly
+/// (`web/smoke/reference.mjs`).
+#[cfg(any(target_arch = "m68k", target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn hirahira_reference_game() -> u32 {
     reference_game()

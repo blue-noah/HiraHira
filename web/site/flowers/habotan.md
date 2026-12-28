@@ -30,6 +30,6 @@ It is the violet flower of winter, in play from six kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Ume](https://hirahira.keepcalm.fun/flowers/ume.md) [After Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md)
+[Before Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md) [After Suisen](https://hirahira.keepcalm.fun/flowers/suisen.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/habotan>

@@ -30,6 +30,6 @@ It is the white flower of summer, in play from four kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md) [After Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
+[Before Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md) [After Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kuchinashi>

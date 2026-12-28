@@ -12,8 +12,13 @@
 {% set drawing = flower.drawing -%}
 {% set season = game.seasons[place // per_season] -%}
 {% set order = place % per_season -%}
-{% set before = all[(place + all | length - 1) % (all | length)] -%}
-{% set after = all[(place + 1) % (all | length)] -%}
+{# Before and after as in the calendar: season by season, each in the order of its months. -#}
+{% set_global year = [] -%}
+{% for one in game.seasons %}{% for at in range(end=per_season) %}{% for other in one.flowers %}{% if flowers[other.slug].order == at %}{% set_global year = [...year, other] %}{% endif %}{% endfor %}{% endfor %}{% endfor -%}
+{% set_global day = 0 -%}
+{% for one in year %}{% if one.slug == page.slug %}{% set_global day = loop.index0 %}{% endif %}{% endfor -%}
+{% set before = year[(day + year | length - 1) % (year | length)] -%}
+{% set after = year[(day + 1) % (year | length)] -%}
 {% set url = "https://hirahira.keepcalm.fun/flowers/" ~ page.slug -%}
 {% set name %}{{ <capital text={flower.name}/> }}{% endset -%}
 {% set description %}{{ name }} ({{ about.kanji }}), {{ flower.common | safe }}: when it blooms in Japan, its story, and its place in the {{ season.name | lower }} of HiraHira, a calm falling-blossom puzzle game.{% endset -%}
@@ -80,7 +85,7 @@
       <p class="lat">{{ <capital text={flower.common}/> }} · {{ <species flower={flower}/> }}</p>
       <p>{{ about.about | safe }}</p>
       <p>In season in Japan: {{ about.months }}.</p>
-      <ol class="when" aria-hidden="true">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}{{ <bar blooms={about.blooms}/> }}</ol>
+      <ol class="when" aria-hidden="true" style="{{ <colour slug={page.slug}/> }}">{% for month in words.months %}<li>{{ month[0] }}</li>{% endfor %}{{ <bar blooms={about.blooms}/> }}</ol>
       <p class="do"><a class="button" href="/play">Play HiraHira</a></p>
     </div>
   </section>

@@ -43,11 +43,18 @@
 {% if blooms[0] < blooms[1] %}<i style="--a: {{ blooms[0] }}; --b: {{ blooms[1] }}"></i>{% else %}<i style="--a: {{ blooms[0] }}; --b: 12"></i><i style="--a: 0; --b: {{ blooms[1] }}"></i>{% endif %}
 {%- endcomponent bar %}
 
+{# The colour of a flower's bar, by day and by night, from plates.json. #}
+{% component colour(slug: string) -%}
+{% set plates = load_data(path="data/plates.json") -%}
+{% set two = plates.bars[slug] -%}
+--day-of: {{ two[0] }}; --night-of: {{ two[1] }}
+{%- endcomponent colour %}
+
 {# A row of the calendar: a button with the flower's picture, name and months, which opens its card as a native popover. #}
 {% component blossom(flower: map, about: map) -%}
 {% set id = "blossom-" ~ flower.slug -%}
 {% set picture %}{{ <address path={"img/flowers/" ~ flower.slug ~ ".svg"}/> }}{% endset -%}
-<li data-from="{{ about.blooms[0] }}" data-to="{{ about.blooms[1] }}">
+<li data-from="{{ about.blooms[0] }}" data-to="{{ about.blooms[1] }}" style="{{ <colour slug={flower.slug}/> }}">
             <button type="button" class="row" popovertarget="{{ id }}">
               <img src="{{ picture }}" width="240" height="240" loading="lazy" alt="">
               <span><b>{{ flower.name }}</b> <em>{{ flower.common | safe }} <span>{{ about.months }}</span></em></span>
@@ -80,6 +87,11 @@
 {% set large %}{{ <address path={"img/garden-" ~ season ~ "-2560.avif"}/> }}{% endset -%}
 <picture><source type="image/avif" srcset="{{ small }} 800w, {{ middle }} 1280w, {{ wide }} 1760w, {{ large }} 2560w" sizes="{{ sizes }}"><img src="{{ <address path={"img/" ~ season ~ ".webp"}/> }}" width="2560" height="1440" alt="{{ alt }}" {% if eager %}fetchpriority="high"{% else %}loading="lazy"{% endif %}></picture>
 {%- endcomponent garden %}
+
+{# The garden of the season it is, or of the one `later` seasons after it: a line of script writes it where it stands, so that only that picture is asked for. Without a script, the garden of `season`. #}
+{% component today_garden(later: integer, season: string, alt: string, sizes: string, eager: bool) -%}
+<script>garden({{ later }}, "{{ sizes }}", {{ eager }})</script><noscript>{{ <garden season={season} alt={alt} sizes={sizes} eager={eager}/> }}</noscript>
+{%- endcomponent today_garden %}
 
 {# The stylesheets of a page, from styles/, inline in its <style>, with the addresses of the fonts. #}
 {% component styles(names: array) -%}

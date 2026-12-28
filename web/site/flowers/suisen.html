@@ -9,8 +9,8 @@
   <link rel="alternate" type="text/markdown" href="/flowers/suisen.md" title="This page in Markdown">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f3f6f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#151f26" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -83,18 +83,10 @@
 
     @layer tokens {
       :root {
+        /* Plain colours and a media query, which every browser reads: a colour that a browser does not
+           know would take with it the bar, the buttons and the drawings that use it. */
         color-scheme: light dark;
-        --page: light-dark(oklch(97% 0.005 210), oklch(23.5% 0.018 235));
-        --leaf: light-dark(oklch(99.2% 0.003 210), oklch(27% 0.019 235));
-        --line: light-dark(oklch(84% 0.014 225), oklch(40% 0.02 235));
-        --ink: light-dark(oklch(31% 0.035 245), oklch(92% 0.012 220));
-        --soft: light-dark(oklch(47% 0.03 240), oklch(75% 0.022 225));
-        --rose: light-dark(oklch(50% 0.125 5), oklch(80% 0.085 5));
-        --blue: light-dark(oklch(48% 0.085 245), oklch(78% 0.07 240));
-        --bar-blue: light-dark(oklch(70% 0.055 238), oklch(55% 0.065 240));
-        --good: light-dark(oklch(43% 0.09 155), oklch(80% 0.09 155));
-        --bad: light-dark(oklch(47% 0.15 28), oklch(80% 0.1 28));
-        --poor: light-dark(oklch(46% 0.09 70), oklch(82% 0.09 80));
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
 
         --text: "Newsreader", "Text fallback", Georgia, serif;
         --display: "Newsreader Display", "Display fallback", Georgia, serif;
@@ -107,13 +99,16 @@
         /* The height of the bar at the top: what a link leads to stops under it. */
         --bar: 3.4rem;
       }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
+      }
     }
     @layer base {
       *, ::before, ::after { box-sizing: border-box; min-width: 0; }
       /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
       html {
         font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
-        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 1px); /* --bar: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); /* --bar, and the line under it: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
       }
       @media (width > 160rem) { html { font-size: 0.82vw; } }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -144,6 +139,24 @@
     }
 
     @layer components {
+      /* The months: a line one pixel wide each, placed one by one. A gradient that repeats every twelfth of
+         the width loses some of them where the twelfth is not a whole number of pixels. */
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      /* The colour of each flower, dark or light enough to be seen on the page (scripts/site-plates.py). */
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
       .skip-link {
         position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
         background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
@@ -245,7 +258,7 @@
       .when {
         position: relative; list-style: none; padding: 0 0 1.5rem; display: grid; grid-template-columns: repeat(12, 1fr); font: min(0.95rem, 4vw)/1 var(--label); color: var(--soft);
         & li { border-left: 1px solid var(--line); padding: 0.3em 0 0.5em 0.3em; }
-        & i { position: absolute; bottom: 0; height: 0.75rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--bar-blue); border-radius: 99px; }
+        & i { position: absolute; bottom: 0; height: 0.75rem; left: calc(var(--a) / 12 * 100%); width: calc((var(--b) - var(--a)) / 12 * 100%); background: var(--of); border-radius: 99px; }
       }
       .outline { width: 100%; max-height: 70svh; & .line { stroke-width: 1; } & .arm { stroke-width: 0.5; } & .ctl { stroke-width: 0.7; } }
       .hands { & .line { stroke: var(--blue); } & .arm { fill: none; stroke: var(--blue); } & .ctl { fill: var(--leaf); stroke: var(--blue); } & .pt { fill: var(--blue); } }
@@ -308,7 +321,7 @@
             <li><a href="/#pond">The title pond</a></li>
             <li><a href="/#seasons">Four seasons</a></li>
             <li><a href="/#faq">Questions</a></li>
-            <li><a href="/#statistics">Statistics</a></li>
+            <li><a href="/statistics">Statistics</a></li>
           </ul>
         </div>
       </div>
@@ -328,7 +341,7 @@
       <p class="lat">Chinese sacred lily · <i>Narcissus tazetta</i> subsp. <i>chinensis</i></p>
       <p>Fragrant white stars with a golden cup. Brought from China long ago, it now grows wild on coasts such as Echizen in Fukui and Awaji Island, where whole steep slopes bloom in midwinter.</p>
       <p>In season in Japan: Late December – February.</p>
-      <ol class="when" aria-hidden="true"><li>J</li><li>F</li><li>M</li><li>A</li><li>M</li><li>J</li><li>J</li><li>A</li><li>S</li><li>O</li><li>N</li><li>D</li><i style="--a: 11.6; --b: 12"></i><i style="--a: 0; --b: 2"></i></ol>
+      <ol class="when" aria-hidden="true" style="--day-of: #848c90; --night-of: #d9e6ec"><li>J</li><li>F</li><li>M</li><li>A</li><li>M</li><li>J</li><li>J</li><li>A</li><li>S</li><li>O</li><li>N</li><li>D</li><i style="--a: 11.6; --b: 12"></i><i style="--a: 0; --b: 2"></i></ol>
       <p class="do"><a class="button" href="/play">Play HiraHira</a></p>
     </div>
   </section>
@@ -344,8 +357,8 @@
     </div>
   </section>
   <nav class="near" aria-label="Other flowers">
-    <a href="/flowers/kantsubaki" rel="prev"><img src="/img/flowers/kantsubaki.svg?v=8477a20aa9ed" width="74" height="74" loading="lazy" alt=""><span><small>Before</small> Kantsubaki</span></a>
-    <a href="/flowers/ume" rel="next"><span><small>After</small> Ume</span><img src="/img/flowers/ume.svg?v=8b1fac0cfdb2" width="74" height="74" loading="lazy" alt=""></a>
+    <a href="/flowers/habotan" rel="prev"><img src="/img/flowers/habotan.svg?v=785de6e21643" width="74" height="74" loading="lazy" alt=""><span><small>Before</small> Habotan</span></a>
+    <a href="/flowers/fukujuso" rel="next"><span><small>After</small> Fukujusō</span><img src="/img/flowers/fukujuso.svg?v=1190d2d15e6c" width="74" height="74" loading="lazy" alt=""></a>
   </nav>
 </main>
 
@@ -353,7 +366,7 @@
   <div class="wrap">
     <span>© 2026 HiraHira · keepcalm.fun</span>
     <span>Made with Rust and WebGPU · <a href="/status">Can this browser play it?</a></span>
-    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/#statistics">Anonymous statistics</a></span>
+    <span>Also on the <a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200</a> and the <a href="https://msx.hirahira.keepcalm.fun/">MSX2++</a> · <a href="/statistics">Anonymous statistics</a></span>
     <span>Set in <a href="/licenses/Newsreader-OFL.txt">Newsreader</a> by Production Type, <a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a> by Alfredo Marco Pradil and <a href="/licenses/ShipporiMincho-OFL.txt">Shippori Mincho</a> by FONTDASU; the game in <a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a> by Georg Duffner and Octavio Pardo. All under the SIL Open Font License.</span>
   </div>
 </footer>

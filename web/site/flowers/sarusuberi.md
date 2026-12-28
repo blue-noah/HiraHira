@@ -30,6 +30,6 @@ It is the crimson flower of summer, in play from three kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md) [After Kuchinashi](https://hirahira.keepcalm.fun/flowers/kuchinashi.md)
+[Before Himawari](https://hirahira.keepcalm.fun/flowers/himawari.md) [After Hasu](https://hirahira.keepcalm.fun/flowers/hasu.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/sarusuberi>

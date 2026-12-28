@@ -30,6 +30,6 @@ It is the white flower of winter, in play from four kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Kantsubaki](https://hirahira.keepcalm.fun/flowers/kantsubaki.md) [After Ume](https://hirahira.keepcalm.fun/flowers/ume.md)
+[Before Habotan](https://hirahira.keepcalm.fun/flowers/habotan.md) [After Fukujusō](https://hirahira.keepcalm.fun/flowers/fukujuso.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/suisen>

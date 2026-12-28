@@ -30,6 +30,6 @@ It is the pink flower of autumn, in play from five kinds of blossom up.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md) [After Hagi](https://hirahira.keepcalm.fun/flowers/hagi.md)
+[Before Shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md) [After Higanbana](https://hirahira.keepcalm.fun/flowers/higanbana.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/kosumosu>

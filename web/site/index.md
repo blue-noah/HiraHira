@@ -2,25 +2,25 @@
 
 # HiraHira An atlas of falling blossoms
 
-A quiet puzzle game with 24 real flowers, free in your browser. These plates show how each was drawn, first by a botanist’s eye and then for a graphics card, an Amiga and an MSX.
+A quiet puzzle game with 24 real flowers, free in your browser. These plates take them apart: how each one grows and blooms, and how a graphics card, an Amiga and an MSX draw it.
 
 [Play in the browser](https://hirahira.keepcalm.fun/play) [Turn the first plate](https://hirahira.keepcalm.fun/#sakura)
 
 No download, no sign-up. Keyboard, mouse or touch, in a browser with WebGPU.
 
-![HiraHira in spring: a hanging scroll of blossoms among cherry trees, a stone lantern and a stream.](https://hirahira.keepcalm.fun/img/spring.webp)
+![HiraHira in spring, with cherry trees and a stone lantern.](https://hirahira.keepcalm.fun/img/spring.webp)
 
 Plate I
 
 ## Cherry, taken apart
 
-### What the botanist sees
+### As a plant
 
 Five petals, each with a small notch at the tip. The notch is the simplest way to tell a cherry from a plum, whose petals end round. Somei-yoshino opens pale pink and turns almost white, and just before the petals fall their base and the stamens redden.
 
 Somei-yoshino is Japan’s most planted cherry, and it cannot set seed with its own pollen. So every tree is a graft or a cutting of another: one plant, copied again and again. It is why trees that share the same weather open together.
 
-### What the renderer sees
+### As a curve
 
 One closed outline of four cubic curves, drawn once and turned five times. The filled points are where it passes. The open ones only pull at it, along
 
@@ -212,7 +212,7 @@ Blue-violet bells that open in the sun and close again when the sky turns grey. 
 
 [The page of rindō](https://hirahira.keepcalm.fun/flowers/rindo.md)
 
-![White Japanese anemone with a yellow centre.](https://hirahira.keepcalm.fun/img/flowers/shumeigiku.svg)
+![Pale Japanese anemone with a yellow centre, its white petals warm in the autumn light.](https://hirahira.keepcalm.fun/img/flowers/shumeigiku.svg)
 
 秋明菊
 
@@ -220,7 +220,7 @@ Blue-violet bells that open in the sun and close again when the sky turns grey. 
 
 Japanese anemone · *Eriocapitella japonica* · September – October
 
-Despite its name, “autumn-bright chrysanthemum”, it is no chrysanthemum but a Japanese anemone, of the buttercup family. Long ago it came from China and ran wild; it was common around Kibune, north of Kyoto, and is also called *kibunegiku*. The original is rosy purple and double, with many petal-like sepals; the white form with few sepals drawn here is one of the garden hybrids sold under its name.
+Despite its name, “autumn-bright chrysanthemum”, it is no chrysanthemum but a Japanese anemone, of the buttercup family. Long ago it came from China and ran wild; it was common around Kibune, north of Kyoto, and is also called *kibunegiku*. The original is rosy purple and double, with many petal-like sepals; the white form with few sepals drawn here is one of the garden hybrids sold under its name, and the warm light of the game’s autumn turns its white to cream.
 
 [The page of shūmeigiku](https://hirahira.keepcalm.fun/flowers/shumeigiku.md)
 
@@ -348,13 +348,13 @@ In the browser no flower is an image. A shader paints each petal again on every 
 
 Three stops from base to tip, the middle one at 45%.
 
-### Rim
-
-Darker where the edge is near, as watercolour pools.
-
 ### Brush
 
 A grey texture grown from a seed, laid in overlay.
+
+### Rim
+
+Darker where the edge is near, as watercolour pools.
 
 ### Light
 
@@ -373,11 +373,11 @@ Plate IV
 
 A grafted cherry is the same plant as the tree it came from. The rules of HiraHira are grafted too: one Rust crate, with no standard library, no allocation and no floating point, goes unchanged onto a browser, an Amiga and an MSX.
 
-It takes sixty bytes a second, one for each tick, saying which buttons are held. Chance is a 32-bit xorshift. So the same seed and the same bytes must grow the same garden, and we can prove it: play 20,000 ticks from seed 2026 and hash all that happens.
+It takes sixty bytes a second, one for each tick, saying which buttons are held. Chance is a 32-bit xorshift. So the same seed and the same bytes must grow the same garden, and we check it: the rules compiled for each machine play 20,000 ticks from seed 2026, the Amiga’s and the MSX’s in an emulator, and hash all that happens. In the browser they run in WebAssembly; WebGPU only draws.
 
 On the Amiga the first hash was `367c0065`. Nothing had crashed. The game was simply a different one, and looking for the reason led to seven faults in LLVM’s code generator for the 68000. One of them put the copy of a register between a comparison and its branch, on a processor where a copy changes the flags.
 
-- ![Nemophila in the browser: smooth curves.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg) **WebGPU** `8007f19c`
+- ![Nemophila in the browser: smooth curves.](https://hirahira.keepcalm.fun/img/flowers/nemofira.svg) **WebAssembly** `8007f19c`
 - ![The same flower on the Amiga, in small pixels.](https://hirahira.keepcalm.fun/img/nemofira-amiga.svg) **68020** `8007f19c`
 - ![The same flower on the MSX, in 16 by 16 pixels.](https://hirahira.keepcalm.fun/img/nemofira-msx.svg) **Z80** `8007f19c`
 
@@ -389,15 +389,13 @@ Plate V
 
 The Amiga 1200 shows this garden in 640 × 512 with 64 colours, and only 32 of them belong to the painting. It does not look like 32 because the copper is at work: a tiny processor that waits for the electron beam to reach a line and then writes a register.
 
-Every 32 rows it loads sixteen new colours over the sixteen that have just gone out of use. The sky never meets the palette of the grass.
+![HiraHira on the Amiga 1200, in spring: the field in front of a painted garden with cherry trees and a stone lantern.](https://hirahira.keepcalm.fun/img/amiga.webp) ****************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************************
+
+On the right, the 17 sets of sixteen colours of the spring painting, each beside the rows that use it. The line across is the electron beam, which goes down as you scroll: any row it meets has two sets, 32 colours.
+
+Every 32 rows the copper loads sixteen new colours over the sixteen that have just gone out of use. The sky never meets the palette of the grass.
 
 The same trick lets the garden breathe. A wave of light, three per cent up and down, travels down the seventeen sets in about ten seconds. No pixel is redrawn.
-
-The swatches are the 17 sets of the spring painting, each from dark to light, as the copper loads them.
-
-[Drawing: 17 rows of sixteen colours, from the pinks of the blossom at the top to the greens and browns of the ground.]
-
-![HiraHira on the Amiga 1200, in spring: the field in front of a painted garden with cherry trees and a stone lantern.](https://hirahira.keepcalm.fun/img/amiga.webp)
 
 Plate VI
 
@@ -503,21 +501,6 @@ The goal is simple: clear blossoms, build chains and score as many points as you
 6. **Grow rare blossoms.** When a group clears beside three or more touching blossoms of another kind, its pollen leaves a rare flower with petals of many colours. Clear a group next to it to gather it.
 7. **The seasons turn.** Every blossom you clear feeds the small garden at the foot of the field, more so along a chain, and rare flowers feed it most. When it is in full flower the next season begins, with new flowers, colours and sounds. If the field fills to the top, a gust sweeps it and half of the garden is lost.
 
-**Controls in the game**
-
-| Action | Keys | Touch |
-| --- | --- | --- |
-| Move left / right | `←` `→` or `A` `D` | Drag sideways: one column for each cell your finger travels |
-| Rotate clockwise | `↑` or `X` | Tap anywhere |
-| Rotate anticlockwise | `Z` | Tap with two fingers |
-| Drop faster | `↓` or `S` | Drag down and hold |
-| Open the menu, or go back to the game | `Esc` | Touch and hold still for a moment |
-| Pause and resume: the garden fades to grey and keeps breathing | `P` | Pauses by itself when you leave the page; tap to resume |
-| When a season enters the high scores, change the letter of your initials | `↑` `↓` or `W` `S` | Swipe up or down |
-| Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on | `→` `Enter` or `←` `Esc` | Tap to go on |
-| Sound on / off | `M` |
-| Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page | `Q` |
-
 ### Scoring
 
 Each blossom you clear is worth 10 points, multiplied by three bonuses that add up:
@@ -533,26 +516,43 @@ Each blossom you clear is worth 10 points, multiplied by three bonuses that add 
 - Use the preview. Knowing the next two pairs is half the plan.
 - Start with fewer kinds of blossom and a slower pace, then add more as chains start to feel natural.
 
+**Every control, for keys and touch ← → move · ↑ rotate · Z rotate back · ↓ drop faster · Esc menu · P pause**
+
+| Action | Keys | Touch |
+| --- | --- | --- |
+| Move left / right | `←` `→` or `A` `D` | Drag sideways: one column for each cell your finger travels |
+| Rotate clockwise | `↑` or `X` | Tap anywhere |
+| Rotate anticlockwise | `Z` | Tap with two fingers |
+| Drop faster | `↓` or `S` | Drag down and hold |
+| Open the menu, or go back to the game | `Esc` | Touch and hold still for a moment |
+| Pause and resume: the garden fades to grey and keeps breathing | `P` | Pauses by itself when you leave the page; tap to resume |
+| When a season enters the high scores, change the letter of your initials | `↑` `↓` or `W` `S` | Swipe up or down |
+| Go on to the next letter, or back; Enter on the third writes them, and Enter again plays on | `→` `Enter` or `←` `Esc` | Tap to go on |
+| Sound on / off | `M` |
+| Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page | `Q` |
+
+![The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with five large petals floating on the water, Play, Today, Settings, Scores and Quit, and koi swimming beneath them.](https://hirahira.keepcalm.fun/img/pond.webp)
+
+The pond is drawn by the game as it runs: no image is downloaded for it.
+
 ## The title pond
 
 The game opens on a koi pond at dusk. Five petals float on the water: **Play** starts the game, **Today** opens today's garden: the same hundred pairs of blossoms for everyone, a new garden every day, with a table of its own, **Settings** unrolls the menu in front of the pond, **Scores** unrolls the best seasons, one table for each number of blossoms, and the best of today's gardens and **Quit** asks before leaving. The chosen petal glows in slow ripples, and a koi swims over to nudge it.
 
-![The title screen: a deep teal koi pond with lily pads, drifting sakura petals and the word HiraHira, with four large petals floating on the water, Play, Settings, Scores and Quit, and koi swimming beneath them.](https://hirahira.keepcalm.fun/img/pond.webp)
+[Start a game](https://hirahira.keepcalm.fun/play)
 
-The pond is drawn by the game as it runs: no image is downloaded for it.
-
-**On the pond**
+**On the pond, for keys, mouse and touch ↑ ↓ choose · Enter confirm**
 
 | Action | Keys | Mouse or touch |
 | --- | --- | --- |
 | Choose a petal | `↑` `↓` or `W` `S` or `←` `→` or `A` `D` | Point at it |
-| Take the chosen petal: Play, Settings, Scores or Quit | `Enter` or `Space` | Click it, or tap it |
+| Take the chosen petal: Play, Today, Settings, Scores or Quit | `Enter` or `Space` | Click it, or tap it |
 | In the scores, turn to the table for fewer or more blossoms | `←` `→` or `A` `D` | Click the ‹ ›, or tap them, or swipe sideways |
 | Back from the settings or the scores to the pond | `Esc` |
 | Sound on / off | `M` |
 | Quit: a small scroll asks first, Y or Enter to leave, N or Esc to stay; you come back to the landing page | `Q` |
 
-**The menu**
+**The menu, row by row How many kinds of blossom, how fast, the sound**
 
 | Row | What it shows | Touch |
 | --- | --- | --- |
@@ -563,8 +563,6 @@ The pond is drawn by the game as it runs: no image is downloaded for it.
 | **Play** | a pair of blossoms dropping | Tap the word or the pair |
 
 Settings on the pond unrolls the menu, a hanging scroll written in ink; during a game `Esc` opens it too, and pauses. In the menu, `↑` `↓` or `W` `S`: choose a row; `←` `→` or `A` `D`: change its value; `Enter` or `Space`: play, from the Play row; switch Ambience or Sound; `Esc`: go back to the game, or to the pond. Changing the blossoms or the pace starts a new game. Your choices are remembered the next time you play.
-
-[Start a game](https://hirahira.keepcalm.fun/play)
 
 ## Four seasons in a Japanese garden
 
@@ -616,46 +614,9 @@ Yes, for the MSX2++ with the V9968 video chip: one cartridge image, free to down
 
 It is a Japanese mimetic word for something light and thin fluttering in the air, like falling petals, a butterfly or a waved handkerchief.
 
-## Statistics
+**What does the game record?**
 
-To learn how long games last, which machines play them and which browsers cannot, the browser game sends one small anonymous note when its page opens, and one when a game ends or you leave the page. They have no cookie and no identifier: they carry nothing that links two games of yours, or one note to the other, and nothing is stored in your browser for it.
-
-### What the note of a game says
-
-- `platform`: web, desktop or amiga-web
-- `version`: the game's version
-- `minutes`: how long the game was played, rounded to whole minutes
-- `seasons`: how many seasons the game reached
-- `score`: the score, as a band such as 1000-9999
-- `fps`: the median frame rate, as a band such as 50-69
-- `gpu_vendor`: the GPU's maker, such as apple or nvidia
-- `gpu_arch`: the GPU's architecture, such as rdna-3, never its full name
-- `screen`: the screen's long side, as a band such as 1280-1919
-- `browser`: the browser's family, such as firefox
-- `browser_major`: the browser's major version
-- `os`: the system's family, such as macos
-- `os_major`: the system's major version, when it is known
-
-### What the note of the page says
-
-- `webgpu`: whether the browser can draw the game: ok, missing, no-adapter or failed
-- `screen`: the screen's size, long side first, such as 1512x982
-- `pixel_ratio`: how many of the screen's dots make one of those pixels, such as 2
-- `language`: the browser's first language, such as it, without the country
-- `browser`: the browser's family, such as firefox
-- `browser_major`: the browser's major version
-- `os`: the system's family, such as ios
-- `os_major`: the system's major version, when it is known
-
-Games longer than 600 minutes count as 600. The Amiga site sends only how long its play page was open.
-
-### What it never says
-
-- Your IP address: the server reads the notes and keeps only their fields.
-- Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.
-- Your initials, your high scores or your settings.
-
-If your browser sends *Do Not Track* or *Global Privacy Control*, nothing is sent. The Mac app sends nothing unless you turn on **Statistics** in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.
+How long games last, which machines play them and which browsers cannot, in small anonymous notes: no cookie, no identifier, nothing stored for it in your browser. [Every field is on its own page](https://hirahira.keepcalm.fun/statistics.md).
 
 ## The plates are still. The garden is not.
 

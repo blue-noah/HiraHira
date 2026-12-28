@@ -30,6 +30,6 @@ It is the yellow flower of summer, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Fuji](https://hirahira.keepcalm.fun/flowers/fuji.md) [After Ajisai](https://hirahira.keepcalm.fun/flowers/ajisai.md)
+[Before Hanashōbu](https://hirahira.keepcalm.fun/flowers/hanashobu.md) [After Sarusuberi](https://hirahira.keepcalm.fun/flowers/sarusuberi.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/himawari>

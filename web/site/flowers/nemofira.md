@@ -30,6 +30,6 @@ It is the blue flower of spring, always in play.
 
 [How a petal is painted](https://hirahira.keepcalm.fun/#petal)
 
-[Before Rengyō](https://hirahira.keepcalm.fun/flowers/rengyo.md) [After Botan](https://hirahira.keepcalm.fun/flowers/botan.md)
+[Before Sakura](https://hirahira.keepcalm.fun/flowers/sakura.md) [After Botan](https://hirahira.keepcalm.fun/flowers/botan.md)
 
 This page: <https://hirahira.keepcalm.fun/flowers/nemofira>

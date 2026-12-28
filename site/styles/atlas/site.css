@@ -3,7 +3,7 @@
   /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
   html {
     font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
-    background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 1px); /* --bar: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
+    background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); /* --bar, and the line under it: WebKit counts a rem of the root's own as 16 px. */ -webkit-text-size-adjust: 100%;
   }
   @media (width > 160rem) { html { font-size: 0.82vw; } }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -34,6 +34,24 @@
 }
 
 @layer components {
+  /* The months: a line one pixel wide each, placed one by one. A gradient that repeats every twelfth of
+     the width loses some of them where the twelfth is not a whole number of pixels. */
+  .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+      linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+  /* The colour of each flower, dark or light enough to be seen on the page (scripts/site-plates.py). */
+  [style*="--day-of"] { --of: var(--day-of); }
+  @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
   .skip-link {
     position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
     background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);

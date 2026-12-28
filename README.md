@@ -55,6 +55,7 @@ scripts/mac-app.sh                             # HiraHira.app for Macs with Appl
 scripts/ios-simulator.sh                       # the game in the iPhone simulator, with a picture and its telemetry
 node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
+node web/smoke/reference.mjs                   # the reference game of the rules in WebAssembly: the fingerprint must be the Mac's
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)
 scripts/stats-query.sh days                   # the anonymous statistics: days, minutes, gpus, platforms, openings, screens, languages or SQL (token in the environment)
 ./scripts/site-fonts.sh                       # the website's font subsets (needs uv and the network)
