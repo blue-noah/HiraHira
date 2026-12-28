@@ -1,4 +1,11 @@
 # Cloudflare Pages headers (ADR 0015).
+# What Cloudflare Pages adds by itself and a Worker does not (ADR 0054).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+# The Worker's own address is not the site's: search engines stay out of it.
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex
 # hirahira.js and hirahira_bg.wasm always go together: the names the JS calls in the wasm change with
 # every build. That is why they live in /v/<fingerprint>/, a new address with every build, and the
 # browser caches them for a year. Only the pages, which name the version, are revalidated on every

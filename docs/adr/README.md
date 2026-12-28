@@ -55,3 +55,4 @@
 | [0051](0051-site-atlas.md) | The website is an atlas in six plates, drawn from the game's own data |
 | [0052](0052-offline.md) | The browser game, and the Amiga and MSX players, without a network and as apps: the page from the network, a build kept whole or not at all |
 | [0053](0053-site-supplements.md) | The Amiga and MSX sites are supplements of the atlas: one source of styles, the machine's own content |
+| [0054](0054-workers.md) | The sites move from Cloudflare Pages to Workers: files without code, a 404 that nobody keeps, the domains one at a time |

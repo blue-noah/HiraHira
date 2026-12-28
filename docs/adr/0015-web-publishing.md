@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted. The sites are moving from Pages to Workers (ADR 0054).
 
 ## Context
 

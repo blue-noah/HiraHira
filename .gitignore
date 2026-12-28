@@ -30,3 +30,7 @@ site/data/plates.json
 site/data/amiga-plates.json
 site/data/msx-plates.json
 __pycache__/
+
+# The packages the deploy workflow downloads for the Workers (ADR 0054), and what wrangler keeps.
+/web/cloudflare/dist*/
+/web/cloudflare/.wrangler/

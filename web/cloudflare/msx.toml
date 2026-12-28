@@ -1,0 +1,18 @@
+# The Worker of the MSX site, msx.hirahira.keepcalm.fun (ADR 0054): its files, and files.js for the
+# paths that match none. The deploy workflow downloads the site the CI built into ./dist-msx and runs
+# `wrangler deploy --config msx.toml` here.
+name = "hirahira-msx"
+main = "files.js"
+compatibility_date = "2026-06-01"
+# Until the domain moves here from the Pages project, the Worker answers on workers.dev only, where
+# web/msx/_headers keeps search engines out.
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist-msx"
+binding = "ASSETS"
+
+# No logs, as on the main site (ADR 0034).
+[observability]
+enabled = false
