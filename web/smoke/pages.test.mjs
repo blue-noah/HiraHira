@@ -272,6 +272,30 @@ test("the pages of the two emulators count how long they were open, each as its 
   }
 });
 
+
+test("the app opens the game, and its pictures are there with the sizes it tells", async () => {
+  const manifest = JSON.parse(await read("web/site/site.webmanifest"));
+  assert.deepEqual([manifest.id, manifest.start_url, manifest.scope, manifest.shortcuts[0].url], ["/", "/play", "/play", "/play?today"]);
+  const folder = new URL("../../web/site", import.meta.url).pathname;
+  for (const { src, sizes, form_factor: form } of [...manifest.icons, ...manifest.screenshots]) {
+    const picture = await readFile(`${folder}${src.split("?")[0]}`);
+    // The size in a PNG's IHDR, or in a lossy WebP's first frame.
+    const size = src.includes(".png") ? [picture.readUInt32BE(16), picture.readUInt32BE(20)] : [picture.readUInt16LE(26) & 0x3fff, picture.readUInt16LE(28) & 0x3fff];
+    assert.equal(size.join("x"), sizes, src);
+    if (form) assert.equal(form, size[0] > size[1] ? "wide" : "narrow", src);
+  }
+});
+
+test("the service worker is never cached, the page asks for it, and the way back answers no request", async () => {
+  const [headers, worker, removal] = await Promise.all(["web/_headers", "web/worker/play-worker.js", "web/worker/removal-worker.js"].map(read));
+  assert.ok(headers.includes("/play-worker.js\n  Cache-Control: no-store"));
+  assert.equal(play.includes('serviceWorker?.register("/play-worker.js"'), /^keep = true$/m.test(await read("site/data/offline.toml")));
+  assert.ok(play.includes('<meta name="hirahira-build" content="">'), "scripts/offline.py writes the build's name");
+  for (const page of [home, status, statistics]) assert.ok(!page.includes("serviceWorker"));
+  for (const one of [worker, removal]) assert.ok(one.includes("self.skipWaiting()"));
+  assert.ok(!removal.includes('"fetch"') && removal.includes("registration.unregister()"));
+});
+
 test("the three sites link one another", () => {
   const [web, onAmiga, onMsx] = ["", "amiga.", "msx."].map(name => `href="https://${name}hirahira.keepcalm.fun/"`);
   for (const link of [onAmiga, onMsx]) assert.ok(home.includes(link), link);

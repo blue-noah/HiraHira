@@ -805,3 +805,11 @@ fn the_hint_speaks_of_a_finger_after_a_touch_and_of_the_keys_after_a_key() {
     title.say(Hint::Keys);
     assert_eq!(title.plan(), &keys);
 }
+
+#[test]
+fn opened_on_today_the_pond_goes_there_by_itself_once() {
+    let mut title = Title::new(Stage::WIDE);
+    assert_eq!(title.go(Choice::Today), Some(Choice::Today));
+    assert!(title.choice() == Choice::Today && title.is_leaving());
+    assert_eq!(title.go(Choice::Today), None, "the garden is already on its way");
+}

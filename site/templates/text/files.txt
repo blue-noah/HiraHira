@@ -21,6 +21,40 @@ The home page and the page of every flower are also in Markdown, linked here.
 
 {% for flower in all %}- [{{ flower.name }} {{ flowers[flower.slug].kanji }}]({{ home }}flowers/{{ flower.slug }}.md): {{ flower.common | safe }}, {{ flowers[flower.slug].months }}
 {% endfor -%}
+==> site.webmanifest
+{
+  "id": "/",
+  "name": "HiraHira",
+  "short_name": "HiraHira",
+  "description": "A calm falling-blossom puzzle game set in a Japanese garden, through the four seasons.",
+  "lang": "en",
+  "categories": ["games"],
+  "start_url": "/play",
+  "scope": "/play",
+  "display": "standalone",
+  "background_color": "#1d2a22",
+  "theme_color": "#1d2a22",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Today's garden",
+      "short_name": "Today",
+      "description": "The same blossoms for everyone, new every day.",
+      "url": "/play?today",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    { "src": "{{ <address path="img/app-wide.webp"/> }}", "sizes": "1280x720", "type": "image/webp", "form_factor": "wide", "label": "Spring in the garden" },
+    { "src": "{{ <address path="img/app-wide-pond.webp"/> }}", "sizes": "1280x720", "type": "image/webp", "form_factor": "wide", "label": "The pond the game opens on" },
+    { "src": "{{ <address path="img/app-narrow.webp"/> }}", "sizes": "720x1280", "type": "image/webp", "form_factor": "narrow", "label": "Spring on a phone" },
+    { "src": "{{ <address path="img/app-narrow-pond.webp"/> }}", "sizes": "720x1280", "type": "image/webp", "form_factor": "narrow", "label": "The pond on a phone" }
+  ]
+}
 ==> sitemap.xml
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">

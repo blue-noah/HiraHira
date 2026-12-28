@@ -100,6 +100,11 @@ mod native {
     /// On macOS quitting closes the app, like its window.
     pub(crate) const WAY_OUT: WayOut = way_out(false);
 
+    /// Only the browser's app has a shortcut to today's garden (ADR 0052).
+    pub(crate) const fn opens_on_today() -> bool {
+        false
+    }
+
     /// The telemetry is on if `HIRAHIRA_TELEMETRY` is set, and not to 0.
     pub(crate) fn telemetry_wanted() -> bool {
         std::env::var_os("HIRAHIRA_TELEMETRY").is_some_and(|value| !value.is_empty() && value != "0")
@@ -395,23 +400,37 @@ mod web {
         tell("hirahira-begin", "");
     }
 
-    /// An event for the page, on its window.
-    fn tell(name: &str, detail: &str) {
+    /// An event for the page, on its window. False if the page answers with `preventDefault`: it
+    /// sees to it itself.
+    fn tell(name: &str, detail: &str) -> bool {
         let init = web_sys::CustomEventInit::new();
         init.set_detail(&JsValue::from_str(detail));
+        init.set_cancelable(true);
         if let Some(window) = web_sys::window()
             && let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict(name, &init)
         {
-            let _ = window.dispatch_event(&event);
+            return window.dispatch_event(&event).unwrap_or(true);
         }
+        true
+    }
+
+    /// The page's address has `name` after its question mark.
+    fn asked_for(name: &str) -> bool {
+        let search = web_sys::window().and_then(|window| window.location().search().ok());
+        search.is_some_and(|search| {
+            search.trim_start_matches('?').split('&').any(|part| part.split('=').next() == Some(name))
+        })
     }
 
     /// The telemetry is on if the page's address has `?telemetry`.
     pub(crate) fn telemetry_wanted() -> bool {
-        let search = web_sys::window().and_then(|window| window.location().search().ok());
-        search.is_some_and(|search| {
-            search.trim_start_matches('?').split('&').any(|part| part.split('=').next() == Some("telemetry"))
-        })
+        asked_for("telemetry")
+    }
+
+    /// The game opens on today's garden if the page's address has `?today`, as from the installed
+    /// app's shortcut (ADR 0052).
+    pub(crate) fn opens_on_today() -> bool {
+        asked_for("today")
     }
 
     /// The telemetry counts from when the page was asked for, so that the download of the game
@@ -434,8 +453,12 @@ mod web {
     /// A page cannot close itself: quitting goes back to the landing page.
     pub(crate) const WAY_OUT: WayOut = way_out(true);
 
-    /// The browser leaves the game for `address` of the site.
+    /// The browser leaves the game for `address` of the site, unless the page has somewhere better to
+    /// go, as in the installed app or without a network (ADR 0052).
     pub(crate) fn visit(address: &str) {
+        if !tell("hirahira-leave", address) {
+            return;
+        }
         let left = web_sys::window().map(|window| window.location().set_href(address));
         if let Some(Err(error)) = left {
             console_error(&error);

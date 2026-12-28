@@ -101,7 +101,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | S4 | Unknown paths answer with status 404, not with the landing page | `404.html`, smoke test |
 | S5 | `sitemap.xml` lists `/`, `/statistics` and the 24 flowers with their images; `robots.txt` points to it | `web/smoke/pages.test.mjs` |
 | S7 | `/`, `/statistics` and the flowers have a Markdown version with the same texts, `noindex`; `/llms.txt` lists them | `web/smoke/pages.test.mjs` |
-| S6 | Every page names its icons: `favicon.svg` (the game's sakura, vector), `favicon.ico` (16, 32, 48 px) for browsers without SVG favicons, `apple-touch-icon.png` (180 px on washi); the main site also `site.webmanifest`, with 192 and 512 px icons and a maskable one | in the templates; the raster icons drawn from the SVGs by `scripts/site-icons.sh` |
+| S6 | Every page names its icons: `favicon.svg` (the game's sakura, vector), `favicon.ico` (16, 32, 48 px) for browsers without SVG favicons, `apple-touch-icon.png` (180 px on washi); the main site also `site.webmanifest`, with 192 and 512 px icons and a maskable one, screenshots and the Today shortcut: the app opens on `/play` (ADR 0052) | in the templates; the raster icons drawn from the SVGs by `scripts/site-icons.sh` |
 
 ### 2.7 Correctness and upkeep
 

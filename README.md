@@ -19,6 +19,7 @@ The design is in the design document; the architectural decisions in [`docs/adr`
 | `site/` | the websites as a Zola project: templates, stylesheets, the sites' own words and the game's data |
 | `web/site` | the website: the generated pages, fonts and images (plan `docs/plans/site.md`) |
 | `web/smoke` | the website's smoke test in Chromium, with Playwright |
+| `web/worker` | the service worker that keeps the game for when there is no network, and the one that removes it (ADR 0052) |
 | `web/cloudflare` | the `hirahira` Cloudflare Pages project: `wrangler.toml` and the Pages Function of the anonymous statistics (ADR 0034) |
 | `web/stats` | the tests of the statistics' page script and endpoint, with Node's own test runner |
 | `assets/art` | source backgrounds and concept sheet, with the brief to regenerate them |
@@ -54,6 +55,7 @@ npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of the 
 scripts/mac-app.sh                             # HiraHira.app for Macs with Apple silicon, and its zip, in target/mac
 scripts/ios-simulator.sh                       # the game in the iPhone simulator, with a picture and its telemetry
 node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh
+node web/smoke/offline.mjs                     # the game without a network and its updates (ADR 0052), in Chromium and WebKit, after scripts/build-web.sh
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
 node web/smoke/reference.mjs                   # the reference game of the rules in WebAssembly: the fingerprint must be the Mac's
 node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs   # the statistics' script and endpoint (ADR 0034)

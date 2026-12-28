@@ -15,6 +15,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
+  <meta name="hirahira-build" content="">
 {% include "view-transition.html" %}
   <style>
 {{ <styles names={["play-tokens", "play"]}/> }}
@@ -71,6 +72,24 @@
       setTimeout(() => hints.forEach(hint => hint.classList.remove("shown")), 9000);
     }, { once: true });
 
+    // A game is being played from when the pond fades until the game says it has ended.
+    let playing = false;
+    addEventListener("hirahira-begin", () => {
+      playing = true;
+      // The game of the Today shortcut has begun: a reload opens on the pond.
+      if (new URLSearchParams(location.search).has("today")) history.replaceState(null, "", location.pathname);
+    });
+    addEventListener("hirahira-play", ({ detail }) => { playing = !JSON.parse(detail).end; });
+
+    // Leaving the game leads to the website: the installed app, which is not the website, and a page
+    // without a network open on the pond again.
+    addEventListener("hirahira-leave", event => {
+      if (!matchMedia("(display-mode: standalone)").matches && navigator.onLine) return;
+      event.preventDefault();
+      location.replace(location.pathname);
+    });
+
+{% include "offline.js.txt" %}
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
 
@@ -103,6 +122,8 @@
         await init();
         // The canvas created by the game receives the keys at once.
         document.querySelector("canvas")?.focus();
+        // After the first painting has had the network to itself.
+        setTimeout(() => keepUp(() => playing), 3000);
       } catch (error) {
         unsupported(error, "The garden could not open", "HiraHira could not load. Check your connection and reload the page.");
       }

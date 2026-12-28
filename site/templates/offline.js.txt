@@ -1,0 +1,29 @@
+{% set offline = load_data(path="data/offline.toml") -%}
+    // Keeps the game for when there is no network, and a page left open up to date (ADR 0052). Without
+    // service workers, or if anything here fails, the page works as it always has. `busy` says whether
+    // a game is being played: then nothing changes under the player's hands.
+    function keepUp(busy) {
+      const build = document.querySelector('meta[name="hirahira-build"]').content;
+      if (!build) return;
+{% if offline.keep %}      navigator.serviceWorker?.register("/play-worker.js", { scope: "/play", updateViaCache: "none" })
+        .catch(error => console.warn(`HiraHira: not kept for offline: ${error}`));
+{% else %}      // The worker published in the meantime removes itself and what was kept: this does the same, if it is late.
+      navigator.serviceWorker?.getRegistration("/play").then(async kept => {
+        await kept?.unregister();
+        for (const name of await caches.keys()) if (name.startsWith("hirahira-")) await caches.delete(name);
+      }).catch(() => {});
+{% endif %}      // An app can stay open for days: when it is looked at again, after an hour at least, it asks which
+      // version is published, and opens that one if no game is being played.
+      let asked = Date.now();
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState !== "visible" || busy() || Date.now() - asked < 3600000) return;
+        asked = Date.now();
+        try {
+          const answer = await fetch(location.pathname, { cache: "no-cache" });
+          const newest = (await answer.text()).match(/name="hirahira-build" content="([0-9a-f]+)"/)?.[1];
+          if (answer.ok && newest && newest !== build && !busy()) location.replace(location.pathname);
+        } catch {
+          // No network: the version on the screen goes on.
+        }
+      });
+    }

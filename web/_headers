@@ -13,6 +13,10 @@
   Cache-Control: no-cache
 /status
   Cache-Control: no-cache
+# The service worker (ADR 0052), written by scripts/offline.py with every build: never from a cache,
+# neither Cloudflare's nor the browser's, or a new version, or its removal, would come late.
+/play-worker.js
+  Cache-Control: no-store
 /statistics
   Cache-Control: no-cache
 /statistics.html

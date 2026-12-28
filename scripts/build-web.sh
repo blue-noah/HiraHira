@@ -55,4 +55,9 @@ rm -f $out/play.html.bak
 grep -q "/v/$version/hirahira.js" $out/play.html || { print -u2 "error: play.html does not import ./hirahira.js"; exit 1 }
 mkdir -p $out/backgrounds
 cp $backgrounds $out/backgrounds/
+# The service worker, with the list of what it keeps (ADR 0052): the game's code and its paintings,
+# besides what the page itself names.
+kept=(/v/$version/hirahira.js /v/$version/hirahira_bg.wasm)
+for background in $backgrounds; do kept+="/backgrounds/${background:t}?v=$HIRAHIRA_BACKGROUNDS_VERSION"; done
+$root/scripts/offline.py $out $kept
 print "ready in $out, version $version, backgrounds $HIRAHIRA_BACKGROUNDS_VERSION ($(( $(wc -c < $out/v/$version/hirahira_bg.wasm) / 1024 )) KiB of wasm): serve it with  python3 -m http.server -d $out 8080"
