@@ -22,6 +22,10 @@
 //! painting pixel chooses among the colours valid at its row, never among 0–31. The mount is not
 //! dithered: ink and paper stay 0–2, its other pixels take the nearest colour among those of the
 //! row, and count in the choice of the colours like the painting.
+//!
+//! **The order of the colours** inside a set does not show on the screen, but the LZ sees it: at the
+//! end each set takes the order of the one before it in its slot ([`Painting::align`]), so that a
+//! tone keeps its index down the screen and the packer finds longer copies.
 
 use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
 use super::layout::{SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -95,6 +99,61 @@ impl Painting {
             colours.extend(&self.sets[set]);
         }
         colours
+    }
+
+    /// The same picture, with the colours of each set in the order the LZ packs best: each in the
+    /// place of the colour it resembles in the set the slot had before, two bands above. The pairs
+    /// are found by swaps, as long as one brings them nearer: their distance in Oklab, weighed by
+    /// the pixels of both. A painting already in order stays as it is.
+    #[must_use]
+    pub fn align(mut self) -> Self {
+        let mut counts = vec![[0_u32; GROUP]; SETS];
+        self.each_painted(|set, index, _| counts[set][index] += 1);
+        // For each set, the old place of the colour in each new place.
+        let mut orders: Vec<[usize; GROUP]> = vec![core::array::from_fn(|at| at); SETS];
+        for set in 2..SETS {
+            let above = orders[set - 2];
+            let cost = |mine: usize, place: usize| {
+                let theirs = above[place];
+                let (a, b) = (lab(self.sets[set][mine]), lab(self.sets[set - 2][theirs]));
+                let distance: f64 = (0..3).map(|axis| f64::from(a[axis] - b[axis]).powi(2)).sum();
+                (distance * f64::from(counts[set][mine]) * f64::from(counts[set - 2][theirs])).sqrt()
+            };
+            let order = &mut orders[set];
+            let mut swapped = true;
+            while swapped {
+                swapped = false;
+                for a in 1..GROUP {
+                    for b in 0..a {
+                        let now = cost(order[a], a) + cost(order[b], b);
+                        if cost(order[b], a) + cost(order[a], b) < now - 1e-9 {
+                            order.swap(a, b);
+                            swapped = true;
+                        }
+                    }
+                }
+            }
+        }
+        self.each_painted(|set, index, pixel| {
+            let place = orders[set].iter().position(|&old| old == index).unwrap_or(index);
+            *pixel = *pixel - u8::try_from(index).unwrap_or(0) + u8::try_from(place).unwrap_or(0);
+        });
+        for (set, order) in self.sets.iter_mut().zip(&orders) {
+            *set = order.iter().map(|&old| set[old]).collect();
+        }
+        self
+    }
+
+    /// Every pixel in the painting's colours, with its set and its place in it, to `each`.
+    fn each_painted(&mut self, mut each: impl FnMut(usize, usize, &mut u8)) {
+        for (y, line) in self.pixels.chunks_mut(WIDTH).enumerate() {
+            let sets = row(y).0;
+            for pixel in line {
+                if let Some(at) = pixel.checked_sub(PAINTING_START).map(usize::from) {
+                    each(sets[at / GROUP], at % GROUP, pixel);
+                }
+            }
+        }
     }
 
     /// The `.hhp` file.
@@ -232,7 +291,7 @@ pub fn quantize(targets: &[Target], statics: Vec<Rgb>) -> Painting {
         }
     }
     let sets = sets.iter().map(|set| set.iter().map(|colour| rgb_of(*colour)).collect()).collect();
-    Painting { statics, sets, pixels }
+    Painting { statics, sets, pixels }.align()
 }
 
 #[cfg(test)]
@@ -320,6 +379,49 @@ mod tests {
         let mut pixels = vec![0; WIDTH * HEIGHT];
         assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
         assert_eq!(pixels, painting.pixels);
+    }
+
+    /// The painting of a `.hhp` file.
+    fn read(file: &[u8]) -> Painting {
+        let rgbs = |bytes: &[u8]| bytes.as_chunks::<3>().0.to_vec();
+        let mut pixels = vec![0; WIDTH * HEIGHT];
+        assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
+        let sets = rgbs(&file[96..912]).chunks(GROUP).map(<[Rgb]>::to_vec).collect();
+        Painting { statics: rgbs(&file[24..96]), sets, pixels }
+    }
+
+    /// The colour of every pixel, as the screen shows it.
+    fn shown(painting: &Painting) -> Vec<Rgb> {
+        let colours: Vec<_> = (0..HEIGHT).map(|y| painting.colours(y)).collect();
+        let pixels = painting.pixels.iter().enumerate();
+        pixels.map(|(at, &pixel)| colours[at / WIDTH][usize::from(pixel)]).collect()
+    }
+
+    #[test]
+    fn sets_out_of_order_come_back_in_order_with_the_same_picture_in_fewer_bytes() {
+        let painting = quantize(&targets(), vec![[9, 9, 9]; STATIC]);
+        assert!(painting.clone().align() == painting, "in order already");
+        // Set k turned by 5 k places.
+        let mut mixed = painting.clone();
+        mixed.each_painted(|set, index, pixel| {
+            *pixel = *pixel - u8::try_from(index).unwrap() + u8::try_from((index + 5 * set) % GROUP).unwrap();
+        });
+        for (at, set) in mixed.sets.iter_mut().enumerate() {
+            set.rotate_right(5 * at % GROUP);
+        }
+        assert!(shown(&mixed) == shown(&painting), "the same picture");
+        let aligned = mixed.clone().align();
+        assert!(shown(&aligned) == shown(&painting), "still the same");
+        assert!(aligned.encode().len() < mixed.encode().len());
+    }
+
+    #[test]
+    fn the_paintings_of_the_repository_are_in_order() {
+        for season in ["spring", "summer", "autumn", "winter"] {
+            let path = format!("{}/../../assets/build/amiga/garden-{season}.hhp", env!("CARGO_MANIFEST_DIR"));
+            let painting = read(&std::fs::read(path).unwrap());
+            assert!(painting.clone().align() == painting, "{season}");
+        }
     }
 
     #[test]
