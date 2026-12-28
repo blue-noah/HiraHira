@@ -70,6 +70,8 @@
     }
     @layer base {
       *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      /* Whatever a style says of how it is shown. */
+      [hidden] { display: none !important; }
       /* The letters grow with the window, from a phone to a 5K display, and with the reader's own size. */
       html {
         font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
