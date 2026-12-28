@@ -5,10 +5,10 @@
 // page sends nothing when Do Not Track or Global Privacy Control is set, nor anywhere but on the
 // published sites.
 
-/// Where the events go: the main site's endpoint, also from the Amiga site.
+/// Where the events go: the main site's endpoint, also from the Amiga's and the MSX's sites.
 export const ENDPOINT = "https://hirahira.keepcalm.fun/api/stats";
 /// The only pages that send: a copy served anywhere else, as in development, stays silent.
-export const HOSTS = ["hirahira.keepcalm.fun", "amiga.hirahira.keepcalm.fun"];
+export const HOSTS = ["hirahira.keepcalm.fun", "amiga.hirahira.keepcalm.fun", "msx.hirahira.keepcalm.fun"];
 
 export const SCHEMA = 1;
 export const VERSION = "0.1.0";
@@ -128,7 +128,7 @@ export function event(platform, play, where) {
   return Object.fromEntries(FIELDS.map(key => [key, whole[key]]));
 }
 
-/// Sends an event as plain text, which needs no preflight even from the Amiga site: the browser
+/// Sends an event as plain text, which needs no preflight even from the other two sites: the browser
 /// sends it even while the page closes.
 export function send(navigator, location, value) {
   if (!HOSTS.includes(location?.hostname)) return false;
@@ -199,8 +199,8 @@ export function watchGames(page, gpuInfo) {
   return true;
 }
 
-/// The Amiga page: the emulator has no network, so only the time the page was open is sent, once,
-/// when it is hidden or closed.
+/// The Amiga's and the MSX's pages: the page cannot see the game inside the emulator, so only the time
+/// the page was open is sent, once, when it is hidden or closed.
 export function watchPage(page, platform, now = () => page.performance.now()) {
   if (refused(page.navigator, page)) return false;
   const where = host(page.navigator, page.screen, null);

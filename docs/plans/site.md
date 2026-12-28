@@ -181,5 +181,5 @@ The MSX2++ version (ADR 0038) is presented at <https://msx.hirahira.keepcalm.fun
   - **Our page around it,** `msx/player/index.html`, loads the ROM and gives touch screens a joystick. It is part of the player and under the same licence. `/play` frames it, so the emulator stays a separate program, as ADR 0024 requires. The licences and the complete source (`player-source.tar.xz`, 6 MB) are beside it.
   - **Checked at every build** (`web/smoke/msx-player.mjs`): the core's ROM must write the Mac's fingerprint on the screen, and the game's ROM must show its painting and answer to a touch button.
   - **Not checked against it:** the game's timing and its music, which are tested in openMSX.
-  - **No statistics.** The page sends nothing, unlike the Amiga's.
+  - **Statistics** as on the Amiga's page: only how long the page was open, as `msx-web` (ADR 0034).
 - **Not tried on hardware.** The page says so.

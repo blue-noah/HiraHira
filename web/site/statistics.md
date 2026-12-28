@@ -4,7 +4,7 @@ To learn how long games last, which machines play them and which browsers cannot
 
 ## What the note of a game says
 
-- `platform`: web, desktop or amiga-web
+- `platform`: web, desktop, amiga-web or msx-web
 - `version`: the game's version
 - `minutes`: how long the game was played, rounded to whole minutes
 - `seasons`: how many seasons the game reached
@@ -29,7 +29,7 @@ To learn how long games last, which machines play them and which browsers cannot
 - `os`: the system's family, such as ios
 - `os_major`: the system's major version, when it is known
 
-Games longer than 600 minutes count as 600. The Amiga site sends only how long its play page was open.
+Games longer than 600 minutes count as 600. The Amiga and MSX sites send only how long their play pages were open.
 
 ## What it never says
 

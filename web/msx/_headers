@@ -21,3 +21,6 @@
   Cache-Control: public, max-age=31536000, immutable
 /img/*
   Cache-Control: public, max-age=31536000, immutable
+# The script of the anonymous statistics (ADR 0034), linked with a fingerprint like the font.
+/stats.js
+  Cache-Control: public, max-age=31536000, immutable
