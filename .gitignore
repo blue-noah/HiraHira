@@ -8,6 +8,9 @@
 
 # The smoke test's Playwright, installed by `npm ci --prefix web/smoke`
 /web/smoke/node_modules/
+# Lighthouse, installed by `make lighthouse`, and its reports.
+/web/lighthouse/node_modules/
+/web/lighthouse/reports/
 
 # The Amiga site built for publishing, by scripts/build-amiga-site.sh
 /web/amiga-dist/

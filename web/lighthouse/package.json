@@ -1,0 +1,12 @@
+{
+  "name": "hirahira-site-lighthouse",
+  "private": true,
+  "description": "Lighthouse on the three websites: see docs/plans/site.md.",
+  "type": "module",
+  "scripts": {
+    "test": "node lighthouse.mjs"
+  },
+  "devDependencies": {
+    "lighthouse": "13.9.1"
+  }
+}

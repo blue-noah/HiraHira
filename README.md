@@ -52,6 +52,7 @@ uv run scripts/glyphs.py                      # regenerates the menu letters fro
 make site                                     # needs Zola: rewrites the website's pages and blossom pictures in web/site, and the Amiga and MSX sites in web/amiga and web/msx
 make site-check                               # fails if web/site, web/amiga or web/msx is not what Zola writes, as in CI
 npm ci --prefix web/smoke && node web/smoke/smoke.mjs   # the smoke test of the three websites in Chromium
+make lighthouse                               # Lighthouse and the Core Web Vitals of the three websites, as in CI; URL="https://hirahira.keepcalm.fun/" for a page online, DESKTOP=1 for a computer
 scripts/mac-app.sh                             # HiraHira.app for Macs with Apple silicon, and its zip, in target/mac
 scripts/ios-simulator.sh                       # the game in the iPhone simulator, with a picture and its telemetry
 node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh

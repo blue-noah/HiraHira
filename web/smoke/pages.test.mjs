@@ -274,6 +274,15 @@ test("the MSX site offers the ROM, points to its checksum and frames the player"
   assert.ok(msxLost.includes("File not found"));
 });
 
+test("the sizes of the disks and of the ROM are those scripts/site.sh asks of the files", async () => {
+  const script = await read("scripts/site.sh");
+  for (const [page, file, times] of [[amiga, "hirahira.adf", 2], [msx, "hirahira.rom", 1]]) {
+    const [size] = matches(script, new RegExp(`${file.replace(".", "\\.")} (\\d+)`, "g"));
+    const told = matches(page, /<dt>Size<\/dt><dd>([\d\s]+)bytes/g).map(one => one.replace(/\s/g, ""));
+    assert.deepEqual(told, Array(times).fill(size), file);
+  }
+});
+
 test("the pages of the two emulators count how long they were open, each as its own platform, and say so", () => {
   for (const [page, platform] of [[amigaPlay, "amiga-web"], [msxPlay, "msx-web"]]) {
     assert.match(page, new RegExp(`import\\("/stats\\.js\\?v=[0-9a-f]{12}"\\)\\.then\\(.*watchPage\\(window, "${platform}"\\)`));
