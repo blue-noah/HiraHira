@@ -1,0 +1,20 @@
+/* The three plates of the MSX's site (ADR 0053). */
+@layer components {
+  /* Plate I. */
+  .palettes {
+    list-style: none; padding: 0; margin-top: 2.6rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 1.8rem clamp(1rem, 2.4vw, 3rem);
+    & h3 { margin-top: 0.7rem; } & p { color: var(--soft); font: 0.9em/1.4 var(--label); }
+    @media (width < 48rem) { grid-template-columns: repeat(2, minmax(0, 1fr)); & > :first-child { grid-column: 1 / -1; & svg { max-width: 12rem; } } }
+  }
+
+  /* Plate II. */
+  .flower-dots { max-height: 70svh; & .line { fill: none; stroke: var(--ink); stroke-width: 0.12; } }
+  .bytes {
+    list-style: none; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.8rem clamp(0.2rem, 0.8vw, 0.8rem); text-align: center;
+    & span { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 0.4rem; border: 1px solid var(--line); } & i { aspect-ratio: 1; }
+    & code { font-size: min(1em, 4vw); }
+  }
+}
+
+@layer forced { @media (forced-colors: active) { .bytes i { forced-color-adjust: none; } } }
+@layer print { @media print { .bytes i { print-color-adjust: exact; } .palettes { break-inside: avoid; } } }

@@ -221,6 +221,49 @@ test("the maps of the Amiga's disks have every block, and the assets of today", 
   assert.ok(disks[0].runs.filter(([kind]) => kind === "paintings").reduce((sum, [, blocks]) => sum + blocks, 0) > 880 && plate.includes("more than half of the disk"));
 });
 
+test("the MSX's plates tell what the sources of its ROM say", async () => {
+  const plate = id => msx.split(`id="${id}" aria-labelledby`)[1].split("</section>")[0];
+  const [sprites, assets, makefile, plan, saves] = await Promise.all([
+    read("crates/hirahira_assets/src/msx/sprites.rs"), read("crates/hirahira_assets/src/msx/mod.rs"), read("msx/Makefile"), read("docs/plans/msx-port.md"), decision("0048-"),
+  ]);
+  // The palettes: every entry drawn, but those one sees through.
+  const first = Number(/FIRST_SET: usize = (\d+);/.exec(sprites)[1]);
+  const [fixed, ...seasons] = plate("palettes").split("<svg").slice(1).map(svg => count(svg.split("</svg>")[0], "h1v1h-1z"));
+  assert.equal(fixed, 256);
+  assert.deepEqual(seasons, game.seasons.map(() => 256 - 1 - (16 - first)));
+  assert.ok(plate("palettes").includes(`The upper ${first * 16} are for the painting`) && 16 - first === 7);
+  assert.ok(plan.includes("256 entries from 32 768 colours") && plate("palettes").includes("out of 32,768"));
+  assert.ok(assets.includes("BLOSSOM_WEIGHT: usize = 16;") && plate("palettes").includes("counts sixteen times"));
+  assert.ok(assets.includes("FADE_STEPS: usize = 8;") && plate("palettes").includes("eight palettes"));
+  // The sprite: 16 × 16 dots, and the bytes of a line agree with the drawing.
+  const sprite = plate("sprite");
+  assert.ok(plan.includes("**64 sprites, 16 per line.**") && sprite.includes("up to sixteen sprites"));
+  const set = first + game.seasons[0].flowers.findIndex(flower => flower.slug === "sakura");
+  assert.ok(sprite.includes(`here row ${set}`) && sprite.includes(`digit 1 is colour ${set * 16 + 1} and digit F is colour ${set * 16 + 15}`));
+  const colours = matches(sprite.split('<div class="bank"')[1], /background: (#[0-9a-f]{6})/g);
+  assert.equal(colours.length, 15);
+  const digits = matches(sprite, /<code>([0-9A-F]{2})<\/code>/g).join("");
+  assert.equal(digits.length, 16);
+  const line = Number(/class="line" x="0" y="(\d+)"/.exec(sprite)[1]);
+  const dots = Array(16).fill("0");
+  for (const [, colour, path] of sprite.matchAll(/<path fill="(#[0-9a-f]{6})" d="(.*?)"/g)) {
+    for (const [, x, y, wide] of path.matchAll(/M(\d+) (\d+)h(\d+)v1/g)) {
+      if (Number(y) === line) dots.fill((colours.indexOf(colour) + 1).toString(16).toUpperCase(), Number(x), Number(x) + Number(wide));
+    }
+  }
+  assert.equal(dots.join(""), digits);
+  // The cartridge: 1 MB in all, and the drawing agrees with the list.
+  const map = plate("cartridge");
+  const told = Object.fromEntries([...map.matchAll(/<div class="(\w+)"><dt>[^<]+<\/dt><dd>(\d+) KB/g)].map(([, kind, size]) => [kind, Number(size)]));
+  assert.equal(Object.values(told).reduce((sum, size) => sum + size, 0), 1024);
+  for (const [, kind, path] of map.matchAll(/<path class="(\w+)" d="(.*?)"/g)) {
+    assert.equal(matches(path, /h1v(\d+)h-1z/g).reduce((sum, size) => sum + Number(size), 0), told[kind], kind);
+  }
+  assert.ok(makefile.includes("the last 128 KB, blank") && map.includes("The last 128 KB are blank") && told.system === 128);
+  assert.ok(saves.includes("A record of 256 bytes at each save") && map.includes("256 bytes at a time"));
+  assert.ok(assets.includes("Nothing is packed") && map.includes("Nothing here is packed"));
+});
+
 test("every flower has its page, in the site map, in llms.txt and in Markdown, with its story", async () => {
   const address = "https://hirahira.keepcalm.fun/";
   const [map, llms] = [await read("web/site/sitemap.xml"), await read("web/site/llms.txt")];

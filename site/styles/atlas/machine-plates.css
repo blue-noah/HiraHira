@@ -1,0 +1,27 @@
+/* What the plates of the Amiga's and of the MSX's sites share (ADR 0053): drawings in dots, banks of
+   colours, and the maps of a disk or of a cartridge, whose colours are told apart by the colour blind
+   too, light and dark. */
+@layer tokens {
+  :root { --paintings: #4583c4; --flowers: #cb5f86; --program: #a87808; --pond: #146b40; }
+  @media screen and (prefers-color-scheme: dark) { :root { --paintings: #4a86c8; --flowers: #dc7095; --program: #c08a2a; --pond: #1f8258; } }
+}
+
+@layer components {
+  .dots-art { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
+  .bank { display: grid; grid-template-columns: repeat(15, 1fr); margin-bottom: 0.5rem; padding-bottom: 5px; border-bottom: 3px solid var(--rose); & i { aspect-ratio: 1 / 2; } }
+  .map {
+    margin-top: 2.6rem;
+    & h3 { margin-bottom: 0.6rem; }
+    & svg { display: block; width: 100%; height: auto; background: var(--leaf); outline: 1px solid var(--line); shape-rendering: crispEdges; }
+    & dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.5rem 2.4rem; margin-top: 1rem; font: 0.92em/1.4 var(--label); }
+    & dl div { display: flex; flex-wrap: wrap; gap: 0 0.7rem; align-items: baseline; }
+    & dt { flex: 1 1 6.5em; min-width: 0; overflow-wrap: anywhere; }
+    & dl div::before { content: ""; flex: none; width: 1rem; height: 1rem; translate: 0 0.12rem; background: var(--of); border: 1px solid var(--line); }
+    & dd { margin-left: auto; color: var(--soft); white-space: nowrap; }
+  }
+  .paintings { --of: var(--paintings); } .flowers { --of: var(--flowers); } .program { --of: var(--program); } .pond, .air { --of: var(--pond); } .small { --of: var(--soft); } .system { --of: var(--line); } .free { --of: transparent; }
+  .map path { fill: var(--of); }
+}
+
+@layer forced { @media (forced-colors: active) { .bank i, .map dl div::before { forced-color-adjust: none; } } }
+@layer print { @media print { .bank i, .map dl div::before { print-color-adjust: exact; } .map { break-inside: avoid; } } }

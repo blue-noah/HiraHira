@@ -1,18 +1,10 @@
-/* The three plates of the Amiga's site (ADR 0053). The colours of the maps are told apart by the colour
-   blind too, light and dark. */
-@layer tokens {
-  :root { --paintings: #4583c4; --flowers: #cb5f86; --program: #a87808; --pond: #146b40; }
-  @media screen and (prefers-color-scheme: dark) { :root { --paintings: #4a86c8; --flowers: #dc7095; --program: #c08a2a; --pond: #1f8258; } }
-}
-
+/* The three plates of the Amiga's site (ADR 0053). */
 @layer components {
   /* Plate I. */
-  .dots-art { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
   .pair {
     & figcaption { margin-top: 0; }
     & .left { fill: var(--rose); fill-opacity: 0.13; } & .right { fill: var(--blue); fill-opacity: 0.17; }
     & .banks { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem clamp(0.8rem, 2vw, 2rem); font: 0.9em/1.4 var(--label); & p { overflow-wrap: anywhere; } }
-    & .bank { display: grid; grid-template-columns: repeat(15, 1fr); margin-bottom: 0.5rem; padding-bottom: 5px; border-bottom: 3px solid var(--rose); & i { aspect-ratio: 1 / 2; } }
     & .banks > :last-child .bank { border-color: var(--blue); }
   }
   .halves {
@@ -26,21 +18,6 @@
   .whole { max-width: 1372px; margin-top: 2.4rem; & > div { display: grid; } & img { grid-area: 1 / 1; width: 100%; height: auto; aspect-ratio: var(--ratio); } }
   @media (width >= 80rem) { .whole img { image-rendering: pixelated; } }
   @media (width >= 160rem) { .whole { max-width: 2058px; } }
-
-  /* Plate III. */
-  .map {
-    margin-top: 2.6rem;
-    & h3 { margin-bottom: 0.6rem; }
-    & svg { display: block; width: 100%; height: auto; background: var(--leaf); outline: 1px solid var(--line); shape-rendering: crispEdges; }
-    & dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.5rem 2.4rem; margin-top: 1rem; font: 0.92em/1.4 var(--label); }
-    & dl div { display: flex; flex-wrap: wrap; gap: 0 0.7rem; align-items: baseline; }
-    & dt { flex: 1 1 6.5em; min-width: 0; overflow-wrap: anywhere; }
-    & dl div::before { content: ""; flex: none; width: 1rem; height: 1rem; translate: 0 0.12rem; background: var(--of); border: 1px solid var(--line); }
-    & dd { margin-left: auto; color: var(--soft); white-space: nowrap; }
-  }
-  .paintings { --of: var(--paintings); } .flowers { --of: var(--flowers); } .program { --of: var(--program); } .pond { --of: var(--pond); } .small { --of: var(--soft); } .system { --of: var(--line); } .free { --of: transparent; }
-  .map path { fill: var(--of); }
 }
 
-@layer forced { @media (forced-colors: active) { .bank i, .map dl div::before { forced-color-adjust: none; } } }
-@layer print { @media print { .bank i, .map dl div::before { print-color-adjust: exact; } .whole { max-width: 12cm; } .layers, .map { break-inside: avoid; } } }
+@layer print { @media print { .whole { max-width: 12cm; } .layers { break-inside: avoid; } } }

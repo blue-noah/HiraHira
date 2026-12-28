@@ -1,0 +1,58 @@
+{# The three plates of the MSX's site (ADR 0053): the drawings are the data of its ROM, written by scripts/msx-plates.py. #}
+{%- set drawn = load_data(path="data/msx-plates.json") -%}
+{%- set flower = drawn.sprite -%}
+  <section class="wide" id="palettes" aria-labelledby="palettes-h">
+    <p class="no">Plate {{ machine.plates[0].numeral }}</p>
+    <h2 id="palettes-h">{{ machine.plates[0].title }}</h2>
+    <p class="lead">On an MSX2, SCREEN 8 gives every dot one of 256 colours, and they are always the same ones. The V9968 lets the game choose them, out of 32,768. Here each season brings its own.</p>
+    <ol class="palettes">
+      <li><svg class="dots-art" viewBox="0 0 16 16" role="img" aria-label="The 256 fixed colours of SCREEN 8, in even steps of green, red and blue.">{% for ink in drawn.fixed %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><h3>MSX2</h3><p>fixed, for any picture</p></li>
+{% for season in game.seasons %}      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="The palette of {{ season.name | lower }}: {{ drawn.painting / 16 }} rows for the painting and, under them, {{ drawn.sets }} for the sprites.">{% for ink in drawn.palettes[loop.index0] %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><h3>{{ season.name }}</h3></li>
+{% endfor %}    </ol>
+    <div class="columns">
+      <p>The painting and the sprites share the 256. The upper {{ drawn.painting }} are for the painting; under them there are seven rows of sixteen for what moves: one for each flower of the season, and one for the frost and the rare blossom. The holes are the entries you see through.</p>
+      <p>A program chooses the painting’s colours by grouping its dots, and a big sky would win over a small flower. So each dot of a blossom counts sixteen times. Before that, the yellow of the forsythia came out greyer.</p>
+      <p>A palette also makes a fade cheap. When a season ends, the game goes through eight palettes, from the season’s own to plain paper, and no dot is drawn again.</p>
+    </div>
+  </section>
+
+  <section class="plate flip" id="sprite" aria-labelledby="sprite-h">
+    <div class="text">
+      <p class="no">Plate {{ machine.plates[1].numeral }}</p>
+      <h2 id="sprite-h">{{ machine.plates[1].title }}</h2>
+      <p>A sprite is a small picture that the video chip lays over the screen by itself. The falling pair and the petals are sprites: the Z80 only says where they are, and nothing behind them has to be drawn again.</p>
+      <p>On the MSX2 a sprite has one colour on each line, and a line shows eight sprites at most. A flower would have taken two or three of them, one over the other, for a handful of colours. In the V9968’s new mode every dot has a colour of its own, out of fifteen, and a line shows up to sixteen sprites.</p>
+      <p>This is the cherry as it is in the cartridge: 16 dots by 16, two dots in each byte. A digit from 1 to F is a colour, and 0 is what you see through. The sprite says which row of the palette to use, here row {{ flower.set }}. So digit 1 is colour {{ flower.entries[0] }} and digit F is colour {{ flower.entries[1] }}.</p>
+      <p>The same chip can draw it larger, or fading. When a group blooms, each flower grows and dissolves without the Z80 touching a dot.</p>
+    </div>
+    <figure>
+      <svg class="dots-art flower-dots" viewBox="-0.1 -0.1 16.2 16.2" role="img" aria-label="The cherry blossom of the MSX, 16 dots by 16, with one of its lines marked.">{% for ink in flower.art %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}<rect class="line" x="0" y="{{ flower.line }}" width="16" height="1"/></svg>
+      <div>
+        <ol class="bytes" aria-label="The eight bytes of the marked line">
+{% for byte in flower.bytes %}          <li><span aria-hidden="true">{% for colour in byte.dots %}<i style="background: {{ colour }}"></i>{% endfor %}</span><code>{{ byte.digits }}</code></li>
+{% endfor %}        </ol>
+        <p class="cap">The marked line, as the eight bytes of the cartridge: a digit for each dot.</p>
+      </div>
+      <div>
+        <div class="bank" aria-hidden="true">{% for colour in flower.colours %}<i style="background: {{ colour }}"></i>{% endfor %}</div>
+        <p class="cap">Its fifteen colours, from 1 to F, the darkest first.</p>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wide" id="cartridge" aria-labelledby="cartridge-h">
+    <p class="no">Plate {{ machine.plates[2].numeral }}</p>
+    <h2 id="cartridge-h">{{ machine.plates[2].title }}</h2>
+    <p class="lead">A Z80 can see 64 KB at a time, and the cartridge holds 1,024. So it is cut in 64 banks of 16 KB, and the game asks for the one it needs. Here a column is a bank, and a square is one KB.</p>
+    <figure class="map">
+      <svg viewBox="0 0 64 16" role="img" aria-label="The map of the cartridge: the list under it has the size of each colour.">{% for kind, path in drawn.map.paths %}{% if kind != "free" %}<path class="{{ kind }}" d="{{ path }}"/>{% endif %}{% endfor %}</svg>
+      <dl>
+{% for part in msx.map %}        <div class="{{ part.kind }}"><dt>{{ part.words }}</dt><dd>{{ drawn.map.sizes[part.kind] }} KB</dd></div>
+{% endfor %}      </dl>
+    </figure>
+    <div class="columns">
+      <p>Nothing here is packed. The Amiga’s first disk is full, and its paintings are squeezed; a cartridge has room, and a Z80 at 3.58 MHz has better things to do than unpack. It only copies.</p>
+      <p>Room also buys time. The petals, the specks, the red leaves and the snow that cross the air follow paths worked out beforehand: {{ drawn.map.sizes.air }} KB of them, so that the Z80 only reads where each one is.</p>
+      <p>The last {{ drawn.map.sizes.system }} KB are blank. On a cartridge with an ASCII16-X mapper the game writes your scores and settings there, 256 bytes at a time.</p>
+    </div>
+  </section>

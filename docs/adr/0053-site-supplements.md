@@ -28,6 +28,14 @@ One site for all three was possible, but the addresses are published, the player
 - **A pond in layers.** The water with the copper's shading, the koi with their shadows at one moment of their swim, and what is in front, taken from `pond.hhw` with the numbers in `pond.rs` (`scripts/site-pond.py`). The browser lays the same three files one over the other for the whole picture. It looks the same as a capture of the game in Copperline.
 - **Two disks, block by block.** The 1,760 blocks of each floppy, read from the disk images: the script follows AmigaDOS's own lists, checks them against its bitmap, and finds every asset byte by byte. The published page draws the disks it carries. The committed one draws those of `site/data/amiga-disks.json`, because the pages are built without the disks.
 
+### The MSX's plates
+
+All three come from `data.bin`, the data of the ROM, which `make site` makes again from the paintings and the flowers with the tool that makes it for the ROM, in about five seconds (`scripts/msx-plates.py`). Nothing is recorded in the repository. When the page is published the script compares the data with those of its ROM.
+
+- **A palette for each season.** The 256 entries of each, the painting's and the sprites', beside the fixed colours of SCREEN 8 on an MSX2.
+- **One flower, 128 bytes.** The cherry among the sprites, dot by dot, with one of its lines as the bytes of the cartridge.
+- **A megabyte, bank by bank.** The 64 banks, a square a KB. The program counts as whole banks, since the page is built without it.
+
 A file that cannot be read stops the build: nothing is drawn by hand.
 
 ## Consequences

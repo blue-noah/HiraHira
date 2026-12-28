@@ -69,6 +69,13 @@ build() {
   [[ -n ${1:-} && -e $1/hirahira.adf ]] && disks=$1
   python3 $root/scripts/amiga-plates.py $site/data/game.json $root $disks > $work/amiga-plates.json
   \cp -f $work/amiga-plates.json $site/data/amiga-plates.json
+  # Those of the MSX come from the data that go in its ROM, made here again; the ROM given has the same.
+  cargo run -q --locked --manifest-path $root/Cargo.toml -p hirahira_assets -- \
+    msx $root/assets/art/backgrounds $root/assets/build/amiga/cells $work/msx-assets
+  local rom=()
+  [[ -n ${1:-} && -e $1/hirahira.rom ]] && rom=($1)
+  python3 $root/scripts/msx-plates.py $site/data/game.json $root $work/msx-assets $rom > $work/msx-plates.json
+  \cp -f $work/msx-plates.json $site/data/msx-plates.json
   fingerprints > $site/data/fingerprints.json
   zola --root $site build --output-dir $pages --force > $work/log || { cat $work/log >&2; return 1 }
   stats=$(fingerprint < $pages/stats/index.html)
