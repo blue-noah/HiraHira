@@ -31,6 +31,7 @@
 
 use crate::field::{CELL_PIXELS, CELL_WORDS, COLUMNS, INSET, SIDE, Span, Stack};
 use crate::formats::CLEAR;
+use crate::gusts::{shift, strips};
 use crate::look::{Sprite, outline};
 use crate::planar::convert;
 use crate::stems::{SIDES, STAGES, Side};
@@ -409,6 +410,19 @@ const fn square_cell(square: Square, under: Spot, to: Spot) -> Blit {
     }
 }
 
+/// The flower `image` in its cell `to`, leaning by `lean` in a gust: in strips, each shifted a pixel
+/// more than the one below. Out of line: the cells drawn without it do not pay for it.
+#[cold]
+#[inline(never)]
+fn bent(image: &Cookie, to: Spot, lean: i8, push: &mut dyn FnMut(Blit)) {
+    let mut first = 0;
+    for (strip, &rows) in strips(lean).iter().enumerate() {
+        let rows = usize::from(rows);
+        push(Blit::cookie(image, first, rows, Spot { y: to.y + first, ..to }, shift(lean, strip)));
+        first += rows;
+    }
+}
+
 /// The images of the half stems, on each side of a cell ([`Side::ALL`]) in each stage.
 pub type Stalks = [[Cookie; STAGES]; SIDES];
 
@@ -515,6 +529,10 @@ impl Field {
                 continue;
             }
             let first = (top.cast_signed() - dy).cast_unsigned();
+            if stack.lean() != 0 && dy == 0 {
+                bent(&image, target, stack.lean(), &mut push);
+                continue;
+            }
             let to = Spot { y: target.y + top, ..target };
             push(Blit::cookie(&image, first, bottom - top, to, FLOWER_SHIFT));
         }
@@ -861,7 +879,12 @@ mod tests {
             placed.push(Placed { sprite: other, x, y: row(3) + 30, skip: 0 });
             placed.push(Placed { sprite: other, x, y: FIELD.y - 25, skip: 0 });
         }
-        let stacks = field::stacks(&placed);
+        let mut stacks = field::stacks(&placed);
+        // The flowers at the foot of the field lean, from three pixels to the left to two to the right.
+        for (lean, stack) in (-3..).zip(&mut stacks[11 * COLUMNS..]) {
+            *stack = stack.leaning(lean);
+        }
+        stacks[11 * COLUMNS] = stacks[11 * COLUMNS].leaning(crate::gusts::MOST);
         let cookie = |sprite: Sprite| match sprite {
             Sprite::Blossom { place, .. } => Some(Image::Cookie(cookies[usize::from(place)])),
             Sprite::Outline { place } => Some(Image::Square(squares[usize::from(place)])),

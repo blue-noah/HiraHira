@@ -24,6 +24,7 @@
 use hirahira_core::Random;
 use hirahira_garden::Rgb;
 
+use crate::look::layout::EMA;
 use crate::look::{FLOWER, SCREEN_HEIGHT, SCREEN_WIDTH};
 use crate::motion::{PIXEL, TURN, sine};
 use crate::sprites::{Chain, FIRST_ROW, Line, Origin, Placement, WIDTH};
@@ -44,14 +45,31 @@ pub const ART: [&[&str]; FRAMES] = [
     &["12", "13"],
     &["..1..", "..2..", "12221", "..2..", "..1.."],
     &[".1.", "121", ".1."],
+    &["..1..", ".121.", "11211", ".323.", "..3.."],
+    &["1.1..", "1121.", ".1211", "..23.", "....3"],
+    &["..1..", "3121.", ".2211", "3121.", "..1.."],
+    &["..1.1", ".1211", "1121.", ".32..", "3...."],
+    &["1.1", ".2.", "1.1"],
+    &[".1.", "121", ".1."],
 ];
 /// The turns of a petal; then the small one and the two of a star.
 const TURNS: usize = 4;
 const LITTLE: usize = TURNS;
 const STAR: usize = TURNS + 1;
+/// A leaf, that turns as a petal does, and a flake of snow, in two.
+const LEAF: usize = STAR + 2;
+const FLAKE: usize = LEAF + TURNS;
 
 /// The gold of the pollen, as the desktop's: the body, the light and the shadow of a petal.
 pub const GOLD: [Rgb; 3] = [[250, 196, 52], [255, 238, 150], [214, 138, 20]];
+/// The colours of what crosses the air, season by season: petals, specks of light, leaves and snow.
+/// The body, the light and the shadow, as the desktop's (`hirahira_render`, `weather.rs`).
+pub const AIR: [[Rgb; 3]; 4] = [
+    [[250, 168, 196], [255, 230, 240], [214, 120, 156]],
+    [[255, 245, 168], [255, 255, 219], [226, 206, 104]],
+    [[224, 82, 20], [250, 153, 51], [150, 36, 18]],
+    [[235, 245, 255], [255, 255, 255], [190, 208, 230]],
+];
 /// The frames drawn in which the petals turn to gold.
 const GILDING: u8 = 12;
 
@@ -80,7 +98,7 @@ impl Piece {
 }
 
 /// The drawings.
-pub const FRAMES: usize = 7;
+pub const FRAMES: usize = 13;
 /// How big a pixel of the drawings is, in screen pixels.
 pub const SCALE: usize = 2;
 /// The width and the height of a petal, at most.
@@ -212,6 +230,10 @@ const FALL: i32 = 2 * HUNDREDTH;
 const SWAY: i32 = FLOWER as i32 / 7;
 const SWAY_SPEED: i32 = TURN / 64;
 
+/// Where what crosses the air ends, beside the ema, and below which row it goes on to the edge.
+const BEHIND: i32 = EMA.x as i32 * PIXEL;
+const BELOW: i32 = (EMA.bottom() + TALL) as i32 * PIXEL;
+
 /// What the petals of a channel are made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -221,6 +243,8 @@ pub enum Kind {
     Frost,
     /// The rare blossom.
     Rare,
+    /// What crosses the air in a season, from 0, spring, to 3, winter.
+    Air(u8),
 }
 
 /// A petal in flight, in 1/256 of a pixel on the screen.
@@ -234,22 +258,39 @@ struct Petal {
     phase: i32,
     spin: u16,
     channel: usize,
+    /// It crosses the whole picture at its own pace, instead of falling and ending: in which season.
+    air: Option<u8>,
 }
 
 impl Petal {
+    /// Its last moments: old, or about to pass behind the ema.
+    fn ending(&self) -> bool {
+        match self.air {
+            Some(_) => self.y < BELOW && self.x > BEHIND - 24 * PIXEL,
+            None => LIFE - self.age <= SMALL,
+        }
+    }
+
     /// The top left corner at this moment, in pixels, and the drawing.
     fn look(&self) -> ((i16, i16), usize) {
         let sway = SWAY * sine(self.phase + i32::from(self.age) * SWAY_SPEED) / 16_384;
         let x = self.x / PIXEL + sway - i32::from(WIDE) / 2;
         let y = self.y / PIXEL - i32::from(TALL) / 2;
-        let frame = if LIFE - self.age <= SMALL {
-            LITTLE
+        let turning = match self.air {
+            Some(1) => Some(if self.age % 48 < 32 { STAR + 1 } else { STAR }),
+            Some(3) => Some(FLAKE + usize::from(self.age / 32 % 2)),
+            _ if self.ending() => Some(LITTLE),
+            _ => None,
+        };
+        let frame = if let Some(frame) = turning {
+            frame
         } else {
             // In 32 bits: the 16-bit product, widened, ended up in an address register, where the m68k
             // backend widened it with an AND that does not exist, before patch 0008
             // (blue-noah/llvm-m68k-builds). Kept: it costs nothing.
             let turns = u32::from(self.age) * u32::from(self.spin) / 64;
             (usize::try_from(turns).unwrap_or(0) + usize::try_from(self.phase).unwrap_or(0)) % TURNS
+                + if self.air == Some(2) { LEAF } else { 0 }
         };
         ((i16::try_from(x).unwrap_or(i16::MAX), i16::try_from(y).unwrap_or(i16::MAX)), frame)
     }
@@ -305,8 +346,12 @@ impl Petals {
         if self.kinds[0] == Some(kind) {
             return (0, false);
         }
-        self.items = [None; MAX];
-        self.live = 0;
+        // What was crossing the air goes with the petals, in their colours.
+        for petal in &mut self.items {
+            *petal =
+                petal.filter(|petal| petal.air.is_some()).map(|petal| Petal { air: None, age: 0, ..petal });
+        }
+        self.live = self.items.iter().flatten().count();
         self.kinds[0] = Some(kind);
         self.gilding = 0;
         self.sparkle = None;
@@ -358,9 +403,53 @@ impl Petals {
             phase: self.between(0, TURN),
             spin: u16::try_from(self.between(8, 24)).unwrap_or(16),
             channel: channel.min(CHANNELS.len() - 1),
+            air: None,
         };
         self.items[slot] = Some(petal);
         self.live += 1;
+    }
+
+    /// Whether only what crosses the air is in flight, or nothing.
+    #[must_use]
+    pub const fn quiet(&self) -> bool {
+        self.is_empty() || self.airy()
+    }
+
+    const fn airy(&self) -> bool {
+        matches!(self.kinds[0], Some(Kind::Air(_)))
+    }
+
+    /// Something of season `season` sets out from the left edge across the air, fast if a gust
+    /// carries it: nothing while petals of a bloom are in flight. True if the colours of the channel
+    /// change, to those of [`AIR`].
+    pub fn cross(&mut self, season: u8, gust: bool) -> bool {
+        if !self.quiet() {
+            return false;
+        }
+        let Some(slot) = self.items.iter().position(Option::is_none) else {
+            return false;
+        };
+        let speed = if gust { 3 * PIXEL } else { 2 * PIXEL };
+        // The light of summer rises; the snow falls a little faster than a petal.
+        let fall = [PIXEL / 3, -PIXEL / 5, PIXEL / 3, PIXEL / 2][usize::from(season % 4)];
+        let height = i32::from(SCREEN_HEIGHT);
+        let from = if fall < 0 { height * 2 / 5 } else { 24 };
+        let petal = Petal {
+            x: 0,
+            y: self.between(from * PIXEL, (from + height / 2) * PIXEL),
+            speed_x: speed + self.between(0, PIXEL / 2),
+            speed_y: fall + self.between(0, PIXEL / 8),
+            age: 0,
+            phase: self.between(0, TURN),
+            spin: u16::try_from(self.between(4, 12)).unwrap_or(8),
+            channel: 0,
+            air: Some(season % 4),
+        };
+        self.items[slot] = Some(petal);
+        self.live += 1;
+        let kind = Some(Kind::Air(season % 4));
+        self.gilding = 0;
+        core::mem::replace(&mut self.kinds[0], kind) != kind
     }
 
     /// One tick: they move, and the old ones or those off the screen end.
@@ -381,11 +470,16 @@ impl Petals {
             petal.age += 1;
             petal.x += petal.speed_x;
             petal.y += petal.speed_y;
-            petal.speed_x += WIND;
-            petal.speed_y = (petal.speed_y + GRAVITY).min(FALL);
+            let old = if petal.air.is_some() {
+                petal.y < BELOW && petal.x >= BEHIND
+            } else {
+                petal.speed_x += WIND;
+                petal.speed_y = (petal.speed_y + GRAVITY).min(FALL);
+                petal.age >= LIFE
+            };
             let gone =
                 petal.x >= i32::from(SCREEN_WIDTH) * PIXEL || petal.y >= i32::from(SCREEN_HEIGHT) * PIXEL;
-            if petal.age >= LIFE || gone {
+            if old || gone {
                 *slot = None;
                 self.live -= 1;
             }
@@ -631,7 +725,8 @@ mod tests {
             petals.tick();
         }
         assert!(petals.is_empty());
-        assert_eq!(drawings, [false, false, false, false, false, true, true]);
+        let stars = |at| (STAR..LEAF).contains(&at);
+        assert!(drawings.iter().enumerate().all(|(at, seen)| *seen == stars(at)), "{drawings:?}");
     }
 
     #[test]
@@ -648,6 +743,7 @@ mod tests {
                 phase: 0,
                 spin: 0,
                 channel: 0,
+                air: None,
             };
             petals.items[slot] = Some(petal);
         };
@@ -797,5 +893,48 @@ mod tests {
             compared += 1;
         }
         assert!(compared > 200, "{compared}");
+    }
+
+    #[test]
+    fn what_crosses_the_air_goes_from_edge_to_edge_or_ends_beside_the_ema() {
+        for season in 0..4 {
+            let mut petals = Petals::NEW;
+            assert!(petals.cross(season, true), "new colours");
+            assert!(!petals.cross(season, false));
+            assert!(petals.quiet() && !petals.is_empty());
+            let mut before = [None; MAX];
+            let mut ticks = 0;
+            while petals.live() > 0 {
+                petals.tick();
+                ticks += 1;
+                for (petal, before) in petals.items.iter().zip(&mut before) {
+                    if let Some(petal) = petal {
+                        let ((x, y), frame) = petal.look();
+                        assert!(frame < FRAMES);
+                        assert!(
+                            y + TALL < EMA.y || y > EMA.bottom() || x < EMA.x + 8,
+                            "{season}: over the ema"
+                        );
+                        if let Some((was, high)) = before.replace((x, y)) {
+                            assert!((x - was).abs() < 6 && (y - high).abs() < 4, "{season}: a jump");
+                        }
+                    }
+                }
+                assert!(ticks < 700, "it ends");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bloom_takes_what_was_crossing_the_air_along() {
+        let mut petals = Petals::NEW;
+        petals.cross(2, false);
+        (0..60).for_each(|_| petals.tick());
+        let at = petals.items[0].unwrap().look().0;
+        assert_eq!(petals.claim(Kind::Blossom(1)), (0, true));
+        assert_eq!((petals.live(), petals.items[0].unwrap().look().0), (1, at));
+        assert!(!petals.quiet() && !petals.cross(2, true), "not while petals fly");
+        (0..LIFE).for_each(|_| petals.tick());
+        assert!(petals.is_empty() && petals.quiet());
     }
 }

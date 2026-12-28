@@ -28,6 +28,7 @@ pub mod copper;
 pub mod debug;
 pub mod field;
 pub mod formats;
+pub mod gusts;
 pub mod hooks;
 pub mod living;
 pub mod look;
@@ -50,6 +51,7 @@ pub mod sway;
 pub mod today;
 pub mod trace;
 pub mod unpack;
+pub mod water;
 
 #[cfg(target_arch = "m68k")]
 mod app;
