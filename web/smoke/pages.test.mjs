@@ -428,6 +428,14 @@ test("the Amiga and MSX players are apps of their own, with a worker that is nev
   }
 });
 
+test("the MSX player's big files have a type that Cloudflare compresses, at the addresses the build gives them", async () => {
+  const [headers, build] = await Promise.all(["web/msx/_headers", "scripts/build-msx-site.sh"].map(read));
+  for (const file of ["rom/hirahira.rom", "player/bluemsx.data"]) {
+    assert.ok(headers.includes(`/player-build/:build/${file}\n  Content-Type: application/wasm\n`), file);
+    assert.ok(build.match(/^files=\((.*)\)$/m)[1].split(" ").includes(file), `${file} is not in the build`);
+  }
+});
+
 test("the service worker is never cached, the page asks for it, and the way back answers no request", async () => {
   const [headers, worker, removal] = await Promise.all(["web/_headers", "web/worker/play-worker.js", "web/worker/removal-worker.js"].map(read));
   assert.ok(headers.includes("/play-worker.js\n  Cache-Control: no-store"));

@@ -27,6 +27,13 @@
 # The player as the play page frames it (ADR 0052), in a folder named after its content: scripts/build-*-site.sh.
 /player-build/*
   Cache-Control: public, max-age=31536000, immutable
+# Cloudflare compresses by type, and never application/octet-stream: the ROM and the emulator's data,
+# 2.2 MB that compress to 0.5, take the type of the binaries it does compress. The player reads bytes
+# and does not look at the type. The ROM people download, /rom/hirahira.rom, keeps its own.
+/player-build/:build/rom/hirahira.rom
+  Content-Type: application/wasm
+/player-build/:build/player/bluemsx.data
+  Content-Type: application/wasm
 # The service worker (ADR 0052), written by scripts/offline.py: never from a cache.
 /play-worker.js
   Cache-Control: no-store
