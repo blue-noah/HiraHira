@@ -88,7 +88,13 @@ jobs:
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
             # the game, its assets, the pages, their data, the font or the build publishes it again.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|site\.sh|site-plates\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
+            # The sites share site/, but not every change to it is theirs: the pages it makes for the
+            # Amiga are committed in web/amiga, and the site job refuses them out of date, so a change
+            # that reaches them is seen there. The same for the MSX. Their own folders are listed too,
+            # for the words that only the published pages have, with the checksums; that scripts/site.sh
+            # can write those is tried by the site job. A change to the main site alone does not wait
+            # for the emulators.
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/eb-garamond|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
@@ -97,7 +103,7 @@ jobs:
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/|^crates/hirahira_(game|garden)/|^web/site/fonts/|^web/smoke/|^web/worker/|^scripts/((build-msx-site|build-msx-player|site)\.sh|(site-plates|offline)\.py)$|^\.github/actions/zola/')"
+            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^crates/hirahira_(game|garden)/|^web/site/fonts/eb-garamond|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -290,6 +296,20 @@ jobs:
         uses: ./.github/actions/zola
       - name: Pages up to date
         run: make site-check
+      # The jobs of the two emulators do not run for a change to the scripts of the pages: here the pages
+      # they publish are written with stand-ins of the disks and of the ROM, and must have the checksums.
+      - name: The published pages of the Amiga and MSX sites
+        run: |
+          work=$(mktemp -d)
+          mkdir "$work/disks" "$work/rom" "$work/amiga" "$work/msx"
+          truncate -s 901120 "$work/disks/hirahira.adf" "$work/disks/hirahira-extra.adf"
+          truncate -s 1048576 "$work/rom/hirahira.rom"
+          (cd "$work/disks" && sha256sum hirahira.adf hirahira-extra.adf > SHA256SUMS)
+          (cd "$work/rom" && sha256sum hirahira.rom > SHA256SUMS)
+          scripts/site.sh amiga "$work/amiga" "$work/disks"
+          scripts/site.sh msx "$work/msx" "$work/rom"
+          grep -q "$(head -c 64 "$work/disks/SHA256SUMS")" "$work/amiga/index.html"
+          grep -q "$(head -c 64 "$work/rom/SHA256SUMS")" "$work/msx/index.html"
       - name: The pages' tests
         run: node --test web/smoke/pages.test.mjs
       # The statistics' page script and Pages Function (ADR 0034), with Node's own test runner and
