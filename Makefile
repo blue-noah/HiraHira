@@ -10,10 +10,13 @@
 #                      docs/plans/site.md)
 #   make site-check    says which files of the three sites differ from what it writes;
 #                      exits with 1 if any do
+#   make lighthouse    measures the pages of the three sites with Lighthouse, on a simulated phone; with
+#                      URL="https://… https://…" the pages at those addresses, with DESKTOP=1 as on a
+#                      computer. The reports are left in web/lighthouse/reports
 #
 # The Amiga game is built with amiga/Makefile.
 
-.PHONY: assets masters amiga-assets assets-check site site-check
+.PHONY: assets masters amiga-assets assets-check site site-check lighthouse
 
 assets:
 	scripts/assets.sh masters
@@ -33,3 +36,11 @@ site:
 
 site-check:
 	scripts/site.sh check
+
+# Playwright's Chromium, from the smoke test, is the browser of both.
+lighthouse: web/smoke/node_modules web/lighthouse/node_modules
+	node web/lighthouse/lighthouse.mjs $(if $(DESKTOP),--desktop) $(URL)
+
+web/%/node_modules: web/%/package-lock.json
+	npm ci --prefix web/$* --no-audit --no-fund
+	touch $@

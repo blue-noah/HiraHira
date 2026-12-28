@@ -98,7 +98,7 @@ jobs:
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^site/|^scripts/site(\.sh|-markdown\.py|-plates\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/garden-spring\.hhp$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
+            echo "site=$(has '^site/|^scripts/site(\.sh|-markdown\.py|-plates\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/garden-spring\.hhp$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/lighthouse/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
             # The MSX ROM has the core and what the converter makes of the paintings and of the
             # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
             echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
@@ -324,6 +324,18 @@ jobs:
           npx --prefix web/smoke playwright install --with-deps --only-shell chromium
       - name: Smoke test
         run: node web/smoke/smoke.mjs web/site web/amiga web/msx
+      # Scores and Core Web Vitals on a simulated phone, with the limits of the plan: the table is in the
+      # summary of the run.
+      - name: Lighthouse
+        run: make lighthouse
+      - name: Lighthouse's reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hirahira-lighthouse
+          path: web/lighthouse/reports
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The Amiga 1200 version (ADR 0024): the Hunk executable is built in the amiga-gcc image pinned
   # by digest, then run in Copperline without a window, with the AROS ROM: the screen must show the

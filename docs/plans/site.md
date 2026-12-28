@@ -29,11 +29,11 @@ Cloudflare Pages serves `404.html` from the root of the deployment with status 4
 
 ### 2.1 Performance
 
-Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CPU slowdown), on the built package served locally.
+Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CPU slowdown), on the built package served locally: `make lighthouse`, which CI runs on every change to the sites, on `/`, `/app`, `/statistics`, a flower and `/status`, and on the home pages of the Amiga and MSX sites. A page that misses a limit of speed is measured three times and its median counts, because a busy machine slows it down. INP needs a person who touches the page: P4 stands in for it.
 
 | # | Requirement | Measure |
 | --- | --- | --- |
-| P1 | Lighthouse Performance on `/` and `/status`, and on `/play` when WebGPU is missing and the page shows its card | ≥ 90 |
+| P1 | Lighthouse Performance on the pages above, in CI, and on `/play` when WebGPU is missing and the page shows its card | ≥ 90 |
 | P1b | `/play` when the game starts: the wasm's compilation and the game's first frames are the game's budget, not the page's. Lighthouse reports them as Total Blocking Time; the score is recorded on every change of the site, not gated | recorded |
 | P2 | Largest Contentful Paint on `/` | < 2.5 s |
 | P3 | Cumulative Layout Shift on every page | < 0.1; < 0.01 on `/`, smoke test |
@@ -53,7 +53,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 
 | # | Requirement | Measure |
 | --- | --- | --- |
-| A1 | Lighthouse Accessibility on every page | ≥ 95 |
+| A1 | Lighthouse Accessibility on every page, and Best Practices on the pages of 2.1 | ≥ 95 |
 | A2 | Text contrast, every pair of text and background colours | WCAG AA: 4.5:1, 3:1 for text ≥ 24 px or bold ≥ 18.66 px; smoke test on `/`, `/app`, `/statistics`, `/status` and a flower of each season, light and dark |
 | A3 | One `<h1>` per page and no skipped heading level | checked by the smoke test |
 | A4 | Landmarks: a `<header>` with the `<nav>`, one `<main>`, a `<footer>` | checked by the smoke test |
