@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The sites are moving from Pages to Workers (ADR 0054).
+Accepted. Since 28 December 2026 the sites are Workers instead of Pages projects (ADR 0054), and the deploy's token has two more permissions.
 
 ## Context
 

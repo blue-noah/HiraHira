@@ -1,4 +1,4 @@
-# Cloudflare Pages headers (ADR 0015).
+# The headers of the main site on Cloudflare (ADR 0054).
 # What Cloudflare Pages adds by itself and a Worker does not (ADR 0054).
 /*
   X-Content-Type-Options: nosniff

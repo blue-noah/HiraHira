@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted on 20 December 2026. The user asked to record visits, how long games last and the hardware they run on, and approved this plan: Cloudflare Web Analytics for the visits, a small anonymous event per game in the browser, this record with a Statistics section on the site, and an opt-in in the desktop app, off by default.
+Accepted on 20 December 2026. The user asked to record visits, how long games last and the hardware they run on, and approved this plan: Cloudflare Web Analytics for the visits, a small anonymous event per game in the browser, this record with a Statistics section on the site, and an opt-in in the desktop app, off by default. Since 28 December 2026 the endpoint runs in the Worker of the main site instead of a Pages Function, with the same code and datasets, and the deploy adds the Web Analytics script to the pages (ADR 0054).
 
 ## Context
 

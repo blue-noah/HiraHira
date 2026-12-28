@@ -1,6 +1,6 @@
 # Plan: the website
 
-The website is the landing page `/` and the game page `/play`, published at <https://hirahira.keepcalm.fun> by the `deploy` workflow on Cloudflare Pages (ADR 0015). The game is held to a measured standard: 100% coverage, mutation testing, lint at zero warnings, a frame budget. The site should be held to the same kind of standard. This plan writes that standard down as numbered requirements, each with a number or a test that says whether it is met.
+The website is the landing page `/` and the game page `/play`, published at <https://hirahira.keepcalm.fun> by the `deploy` workflow as a Cloudflare Worker (ADR 0054). The game is held to a measured standard: 100% coverage, mutation testing, lint at zero warnings, a frame budget. The site should be held to the same kind of standard. This plan writes that standard down as numbered requirements, each with a number or a test that says whether it is met.
 
 **In short.**
 
@@ -23,7 +23,7 @@ The website is the landing page `/` and the game page `/play`, published at <htt
 | Web Platform Status | `/status` (`status.html`) | checks, live in the visitor's browser, what the game needs | no (`noindex`) |
 | Not found | any other path (`404.html`) | the empty pond, a koi, a way home, served with status 404 | no (`noindex`) |
 
-Cloudflare Pages serves `404.html` from the root of the deployment with status 404 for every path that matches no file. Without a `404.html` it treats the project as a single-page application and answers every unknown path with `index.html` and status 200, a soft 404 that search engines index as duplicates of the landing page. `/play` and `/status` are served from `play.html` and `status.html` by Pages' pretty URLs.
+For every path that matches no file the Worker answers with `404.html` and status 404 (`web/cloudflare/files.js`, ADR 0054), never with the landing page and status 200, a soft 404 that search engines index as a duplicate. `/play` and `/status` are served from `play.html` and `status.html`.
 
 ## 2. Requirements
 
@@ -127,7 +127,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 - **Blossom images.** Each blossom is drawn from its rig: every element is the shape's Bézier outline, placed with the same pose the renderer gives the open flower at rest, and filled with the three-colour gradient of the shader (base, body at 45%, tip) and its darker rim, under the season's light. The brush texture of the shader is not reproduced: an SVG filter for it would cost more to paint than the images weigh.
 - **Fonts.** Newsreader, Hanken Grotesk and Shippori Mincho on the three sites (ADR 0051, 0053), Shippori Antique on the main site's `/play`, as WOFF2 subsets with the macron vowels of the romanised names, by `scripts/site-fonts.sh`.
 - **Platform features.** Cross-document view transitions declared inline in each page's `<head>`; native `popover` with `popovertarget` for the contents and the blossom cards; view timelines for the figures, under `prefers-reduced-motion: no-preference`; MathML for the curve's formula; speculation rules for the flowers' pages; `@layer`, nesting, container queries, `text-wrap: balance` and `pretty`. Each is a progressive enhancement: without it the page still works and shows everything.
-- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site`, `web/amiga` and `web/msx` the way Cloudflare Pages does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
+- **Smoke test.** `web/smoke/smoke.mjs`, with Playwright pinned in `web/smoke/package-lock.json`, serves `web/site`, `web/amiga` and `web/msx` the way Cloudflare does (pretty URLs, `404.html` with status 404) and checks the pages in Chromium.
 
 ### 3.1 The move to Zola
 

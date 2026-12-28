@@ -31,10 +31,10 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - **The CI's token needs two more permissions:** Account › Workers Scripts › Edit, and Zone › Workers Routes › Edit on `keepcalm.fun` for the domains.
 - **The domains move with a route,** `<domain>/*`: the DNS does not change, so there is no moment without a site, and removing the route goes back to Pages. The DNS record still leads to the Pages project, which no longer answers. Before a Pages project is deleted, its domain has to become a custom domain of the Worker: its record is deleted by hand, then the Worker is published.
 
-The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site follows on the same day.
+The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site and the main one followed on the same day.
 
 ## Consequences
 
 - `web/cloudflare/worker.test.mjs` tries the code with a mock of the files, and checks that the configurations and the headers keep what it counts on.
 - A missing path now counts as a Worker request, among the 100,000 a day of the free plan that the endpoint already uses. Files do not count.
-- Going back means publishing on Pages again: the packages do not change.
+- Going back means removing the route: the Pages project answers again, with the last version it was given. To publish there again, the deploy of ADR 0015 is in the history of `.github/workflows/deploy.yml`.
