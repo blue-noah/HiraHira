@@ -11,7 +11,7 @@ const folder = process.argv[2] ?? new URL('../dist', import.meta.url).pathname;
 // Small, because CI draws without a graphics card, and nine times the points are many pixels.
 const [WIDTH, HEIGHT] = [200, 320];
 // A frame that lasts too long makes a moving finger look still: then the gesture is made again.
-const TRIES = 3;
+const TRIES = 6;
 const server = await serve(folder);
 const browser = await chromium.launch({
   channel: 'chromium',
@@ -40,13 +40,18 @@ try {
     made += 1;
     for (let attempt = 1; ; attempt += 1) {
       const from = lines.length;
-      await touch('touchStart', steps[0]);
-      for (const step of steps.slice(1)) {
+      if (pause) {
+        await touch('touchStart', steps[0]);
+        for (const step of steps.slice(1)) {
+          await page.waitForTimeout(pause);
+          await touch('touchMove', step);
+        }
         await page.waitForTimeout(pause);
-        await touch('touchMove', step);
+        await touch('touchEnd', []);
+      } else {
+        // All at once: a tap lasts 200 ms at most, and here each answer can wait for a slow frame.
+        await Promise.all([touch('touchStart', steps[0]), ...steps.slice(1).map(step => touch('touchMove', step)), touch('touchEnd', [])]);
       }
-      await page.waitForTimeout(pause);
-      await touch('touchEnd', []);
       const missing = [];
       for (const words of expected) if (!await said(words, from)) missing.push(words);
       if (!missing.length) return;
@@ -69,8 +74,8 @@ try {
   if (!await said('play', 0)) throw new Error('the game did not begin');
 
   const [x, y] = [90, 130];
-  await gesture('a tap', [[[x, y]], [[x + 6, y + 5]]], 30, 'gesture is=Tap');
-  await gesture('a tap with two fingers', [[[x, y], [x + 60, y]], [[x + 5, y + 5], [x + 64, y - 5]]], 30, 'gesture is=TwoFingerTap');
+  await gesture('a tap', [[[x, y]], [[x + 6, y + 5]]], 0, 'gesture is=Tap');
+  await gesture('a tap with two fingers', [[[x, y], [x + 60, y]], [[x + 5, y + 5], [x + 64, y - 5]]], 0, 'gesture is=TwoFingerTap');
   for (const [name, dx, dy, direction] of [['left', -60, 0, 'Left'], ['right', 60, 0, 'Right'], ['bottom', 0, 120, 'Down']]) {
     const path = [0, 0.25, 0.5, 0.75, 1].map(part => [[x + dx * part, y + dy * part]]);
     await gesture(`a drag to the ${name}`, path, 40, `gesture is=Drag(${direction})`, 'gesture is=Lift');
