@@ -366,8 +366,8 @@ jobs:
       - name: Install Copperline
         # The official release, verified. Without a window it needs no Vulkan, only ALSA.
         env:
-          COPPERLINE: "1.4.0"
-          SHA256: 5d648760ece5f9e3a1c2e8ce584e2446f730555477d663785d7135e505fd7e01
+          COPPERLINE: "1.5.0"
+          SHA256: 518d760a18d411a37d9925748c2e5ad71873f3fdb82fc590790d674262462313
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libasound2t64
           curl -sSfL -o "$RUNNER_TEMP/copperline.AppImage" \
@@ -399,10 +399,10 @@ jobs:
     timeout-minutes: 90
     env:
       # The emulator of the player: the release the amiga job installs, and the commit of its tag.
-      COPPERLINE: "1.4.0"
-      COPPERLINE_COMMIT: 730b0d0b3293a80870d5fd07b849055ee673960a
+      COPPERLINE: "1.5.0"
+      COPPERLINE_COMMIT: 40152451c2c93ea3ebcaeeb5d2a05802053fb485
       # The commit of Copperline's website that holds the web build of that release.
-      COPPERLINE_WEB_COMMIT: 62b02cde7e428c203549f782f139a78422395089
+      COPPERLINE_WEB_COMMIT: 416e756baeff0f8730edb953e505fdd8c4080253
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -422,7 +422,7 @@ jobs:
       - name: Install Copperline
         # The official release, verified, as in the amiga job.
         env:
-          SHA256: 5d648760ece5f9e3a1c2e8ce584e2446f730555477d663785d7135e505fd7e01
+          SHA256: 518d760a18d411a37d9925748c2e5ad71873f3fdb82fc590790d674262462313
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libasound2t64
           curl -sSfL -o "$RUNNER_TEMP/copperline.AppImage" \
@@ -466,7 +466,7 @@ jobs:
         # these checksums.
         env:
           GLUE_SHA256: 662646416b50462ef2eea5dc9d15a997d6814d0daa30edc6819a410396af5548
-          WASM_SHA256: 922b99f6efc73c5a6e6e960c1e4cb0e0d9eb79aa3b6783b6ebc0c6b4feb67ddb
+          WASM_SHA256: 9ffbc09c47e5cf063470c62e86be6fbfd7d50a7f559ba7677b4b28ffb42baa09
         run: |
           pkg=$RUNNER_TEMP/copperline/crates/copperline-web/pkg
           mkdir -p "$pkg"
