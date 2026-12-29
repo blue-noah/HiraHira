@@ -22,7 +22,7 @@ use crate::assets;
 use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, Stalks, Surface};
 use crate::bloom;
 use crate::chipset;
-use crate::controls::{Controls, Frames, Joystick, Pace};
+use crate::controls::{Controls, Frames, Joystick, Pace, Pad, REPORT};
 use crate::copper::{self, Program};
 use crate::copper::{Group, Words};
 use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
@@ -1185,6 +1185,8 @@ struct World {
     controls: Controls,
     /// The joystick, what it asks of the cards, and the fields that the last loop took.
     stick: Stick,
+    /// The Play button of a CD32 pad, while the port is read from the registers.
+    pad: Pad,
     act: Option<Act>,
     passed: u32,
     start: Season,
@@ -1388,6 +1390,7 @@ unsafe fn place(memory: *mut World, pieces: Pieces) {
         addr_of_mut!((*memory).frames).write(Frames::default());
         addr_of_mut!((*memory).controls).write(Controls::default());
         addr_of_mut!((*memory).stick).write(Stick::default());
+        addr_of_mut!((*memory).pad).write(Pad::default());
         addr_of_mut!((*memory).act).write(None);
         addr_of_mut!((*memory).passed).write(1);
         addr_of_mut!((*memory).start).write(start);
@@ -2830,7 +2833,8 @@ impl World {
             }
             let stick = joystick
                 .filter(|_| !crate::bare::active())
-                .map_or_else(read_registers, |joystick| Joystick::from_port(joystick.read_joy_port(1)));
+                .map(|joystick| self.pad.seen(Joystick::from_port(joystick.read_joy_port(1))))
+                .unwrap_or_else(|| self.pad.read(read_registers(), pad_report));
             // What it asks of the cards waits for the next loop: the core has to see the second button,
             // which turns the pair back, before the menu opens.
             let (stick, act) = self.stick.read(stick, self.passed, self.question.is_open());
@@ -4245,6 +4249,36 @@ fn read_registers() -> Joystick {
         let ciaa = core::ptr::read_volatile(0x00BF_E001 as *const u8);
         Joystick::from_registers(joy1dat, ciaa, chipset::read(chipset::registers::POTGOR))
     }
+}
+
+/// What the CD32 pad says of its own buttons ([`Pad`]): the pin of the second axis asks it for them,
+/// and each pulse on the pin of fire brings the next. With no pad there it reads the second button.
+#[cfg_attr(target_arch = "m68k", optimize(size))]
+fn pad_report() -> u16 {
+    const PRA: *mut u8 = 0x00BF_E001 as *mut u8;
+    const DDRA: *mut u8 = 0x00BF_E201 as *mut u8;
+    const FIRE: u8 = 1 << 7;
+    let mut report = 0;
+    // SAFETY: the pin of fire is an output, and the port in the pad's mode, only in here; the other bits
+    // of the two registers stay as they are, and no interrupt of the game or of the system it left on
+    // writes them.
+    unsafe {
+        DDRA.write_volatile(DDRA.read_volatile() | FIRE);
+        PRA.write_volatile(PRA.read_volatile() & !FIRE);
+        chipset::write16(chipset::registers::POTGO, 0x6F00);
+        for bit in 0..REPORT {
+            // The pad's register is slow: a read of the CIA lasts about a microsecond on every processor.
+            for _ in 0..8 {
+                PRA.read_volatile();
+            }
+            report |= (chipset::read(chipset::registers::POTGOR) >> 14 & 1) << bit;
+            PRA.write_volatile(PRA.read_volatile() | FIRE);
+            PRA.write_volatile(PRA.read_volatile() & !FIRE);
+        }
+        DDRA.write_volatile(DDRA.read_volatile() & !FIRE);
+        chipset::write16(chipset::registers::POTGO, 0xFF00);
+    }
+    report
 }
 
 /// What the player reads when the game's screen cannot be opened.

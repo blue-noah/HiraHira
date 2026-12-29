@@ -35,7 +35,7 @@ CONTACTS = {
     "Left": ("left", LEFT), "Right": ("right", RIGHT), "Up": ("up", CLOCKWISE), "Down": ("down", DROP),
     "First button": ("fire", CLOCKWISE), "Second button": ("blue", COUNTER_CLOCKWISE),
 }  # fmt: skip
-BOTH = "Both buttons together"
+BOTH, PAD_PLAY = "Both buttons together", "Play on a CD32 pad"
 STICK = {
     "move", "rotate_clockwise", "rotate_counter_clockwise", "soft_drop", "open_menu", "choose_row",
     "change_value", "confirm", "back",
@@ -107,7 +107,7 @@ def joystick(script, stick, blue):
 
 def cards(script, stick):
     """The two buttons together, and the joystick alone on every card of a game (ADR 0026)."""
-    if stick["open_menu"] != [[BOTH]]:
+    if stick["open_menu"] != [[BOTH], [PAD_PLAY]]:
         sys.exit("keys.py: say here how the joystick opens the menu")
     ((up, down),), ((left, right),), ((confirm,),), ((back,),) = (
         [[CONTACTS[contact][0] for contact in way] for way in stick[action]]
@@ -162,6 +162,13 @@ def pad(stick):
     script.push("red", "panel open=1", after=1)
     script.push("red", "game", after=9)
     joystick(script, stick, blue=True)
+    # Play: the menu and back, from every card, and over the red button it changes nothing.
+    for card in (MENU, None):
+        script.push("play", *(card or PLAYING), after=1)
+    script.press(CODES["Q"], *ASKED, after=1)
+    script.push("play", *PLAYING, after=1)
+    script.press(CODES["P"], *PAUSED, after=1)
+    script.push("play", *PLAYING, after=1)
     cards(script, stick)
     script.back()
     script.press(CODES["Q"], "end", after=3)

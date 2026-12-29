@@ -600,7 +600,7 @@
       "rotate_clockwise": [["First button"], ["Up"]],
       "rotate_counter_clockwise": [["Second button"]],
       "soft_drop": [["Down"]],
-      "open_menu": [["Both buttons together"]],
+      "open_menu": [["Both buttons together"], ["Play on a CD32 pad"]],
       "choose_row": [["Up", "Down"]],
       "change_value": [["Left", "Right"]],
       "confirm": [["First button"]],
