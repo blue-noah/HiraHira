@@ -15,7 +15,7 @@ set -euo pipefail
 
 root=${0:A:h:h}
 img=$root/web/amiga/img
-copperline=${COPPERLINE:-/Applications/Copperline.app/Contents/MacOS/copperline}
+copperline=${COPPERLINE:-$(command -v copperline || echo /Applications/Copperline.app/Contents/MacOS/copperline)}
 work=$(mktemp -d)
 trap 'rm -rf $work' EXIT
 # Where the picture is in the 716 × 540 of the capture, without its last line, half border.
