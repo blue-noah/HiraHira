@@ -15,7 +15,8 @@
 #   make game-run starts it in Copperline; GAME_ARGS=DEMO makes it play by itself, and with
 #                 GAME_ARGS="DEMO WINTER" it starts in winter (or SPRING, SUMMER, AUTUMN)
 #   make game-demo  without a window: the demo plays the reference game and the game exits
-#                 with 0 only if the fingerprint is the Mac's
+#                 with 0 only if the fingerprint is the Mac's; make play-demo plays it without
+#                 building the game again
 #   make adf      the bootable disk build/hirahira.adf, with the game in the Startup-Sequence and
 #                 its sounds, and the optional second disk build/hirahira-extra.adf, volume
 #                 HiraHiraExtra, with the extras: in DF1 the falling pair sways
@@ -50,7 +51,7 @@ COPPERLINE ?= $(shell command -v copperline 2>/dev/null || echo /Applications/Co
 # Kickstart 3.1 is the reference for measurements, AROS must keep being enough.
 KICKSTART ?=
 
-.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo keys adf timeline clean
+.PHONY: amiga run check rust-probe rust-probe-patched game game-run game-demo play-demo keys adf timeline clean
 
 ifneq ($(shell command -v $(CC) 2>/dev/null),)
 
@@ -256,6 +257,11 @@ game-run: game
 		$(if $(GAME_ARGS),--run-args "$(GAME_ARGS)")
 
 game-demo: game
+	$(MAKE) play-demo
+
+# game-demo with the game already built: nothing is written while it plays, so CI plays it beside
+# the build of the site.
+play-demo:
 	"$(COPPERLINE)" $(KICKSTART) --config $(MACHINE) --noaudio --run-stack $(GAME_STACK) --run $(GAME)/HiraHira \
 		--run-args DEMO --screenshot-after $(DEMO_SECONDS) $(GAME)/demo-timeout.png --exit-on-return
 
