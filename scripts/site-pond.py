@@ -40,7 +40,7 @@ waters, fronts, scales = colour[:16], [None, *colour[16:31]], [None, *colour[31:
 
 # The water: 320 × 256, and the 16 colours lose light every 8 lines, two of them on each line.
 BAND = number("BAND")
-top, fall = map(int, re.search(r"let share = (\d+) - low_long\(line / BAND\) \* (\d+)", code).groups())
+top, fall = number("TOP_LIGHT"), int(re.search(r"let share = TOP_LIGHT - low_long\(line / BAND\) \* (\d+)", code)[1])
 light = list(range(16))
 for at in range(1, 16):
     light[at] = top
