@@ -591,6 +591,7 @@ impl App {
             } else if self.question.is_open() || self.menu.is_open() || self.title.is_shown() {
                 // The rest in front of the game takes only taps.
             } else if !self.session.is_paused() {
+                telemetry::mark("gesture", &[("is", &format!("{gesture:?}"))]);
                 self.touch.play(gesture);
             } else if matches!(gesture, Gesture::Tap | Gesture::TwoFingerTap) {
                 self.set_paused(false);

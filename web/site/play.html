@@ -254,7 +254,12 @@
     } catch (error) {
       console.warn(`HiraHira: no statistics: ${error}`);
     }
-    if (missing && appleMobile) {
+    if (missing && appleMobile && webgpu !== "missing") {
+      // The system is recent enough, and updating would not help.
+      unsupported(missing, "This garden needs a graphics card", "HiraHira paints its blossoms with WebGPU. This browser "
+        + "has it, but got no graphics card to paint with. Close the other tabs and open the game again; if this stays, "
+        + "restart the device.");
+    } else if (missing && appleMobile) {
       unsupported(missing, "This garden needs WebGPU", "HiraHira paints its blossoms with WebGPU. On iPhone and "
         + "iPad every browser uses Safari's engine, which offers WebGPU from iOS and iPadOS 26: update in Settings › "
         + "General › Software Update, then open the game again in Safari.");

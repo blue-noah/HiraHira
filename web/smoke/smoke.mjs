@@ -563,6 +563,21 @@ try {
     check('/play card leads to /status', new URL(page.url()).pathname === '/status');
   });
 
+  // An iPhone is told to update only if its system has no WebGPU at all.
+  for (const [title, gpu, words] of [['no WebGPU', false, 'Software Update'], ['WebGPU and no adapter', true, 'no graphics card']]) {
+    const iphone = { ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1' };
+    await part({ title: `/play on an iPhone with ${title}`, options: iphone }, async (context) => {
+      await context.addInitScript((has) => {
+        const gpu = has ? { requestAdapter: async () => null } : undefined;
+        Object.defineProperty(Navigator.prototype, 'gpu', { get: () => gpu, configurable: true });
+      }, gpu);
+      const { page } = await open(context, '/play');
+      await page.waitForSelector('#unsupported:not([hidden])', { timeout: 5000 }).catch(() => {});
+      const text = await page.textContent('#unsupported-text');
+      check(`/play on an iPhone with ${title} says what helps (C4)`, text.includes(words), text);
+    });
+  }
+
   // The status page fills in every check, whatever this browser has.
   for (const gpu of [true, false]) {
     const label = gpu ? '/status' : '/status without WebGPU';
