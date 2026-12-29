@@ -9,7 +9,8 @@
 # The disks come from `make -C amiga adf`; the Copperline checkout is the tagged release the CI
 # pins, whose tools/publish-web builds the emulator for wasm32-unknown-unknown with wasm-bindgen
 # and, if it is installed, wasm-opt. It needs Zola and Python 3.11 or later ($PYTHON, python3 by
-# default).
+# default). With COPPERLINE_BUILT=1 the emulator already built in the checkout's
+# crates/copperline-web/pkg is packed as it is: CI keeps it for the pinned commit.
 set -euo pipefail
 
 root=${0:A:h:h}
@@ -45,7 +46,8 @@ trap 'rm -rf $work' EXIT
 cp $root/scripts/amiga-player.toml $work/hirahira.toml
 cp $out/disks/hirahira.adf $work/
 (cd $copperline && $python tools/publish-web --manifest $work/hirahira.toml \
-  --disk $out/disks/hirahira-extra.adf --drives 2 --joystick off --out $out/player/hirahira.html)
+  --disk $out/disks/hirahira-extra.adf --drives 2 --joystick off --out $out/player/hirahira.html \
+  ${COPPERLINE_BUILT:+--skip-build})
 
 # The play page frames the player from a folder named after its content: a page never meets the player
 # of another build, and the browser downloads it once (ADR 0052). /player/ stays for whoever links it.
