@@ -68,8 +68,12 @@ const OPENING_RULES = {
   webgpu: oneOf(WEBGPU),
 };
 
+/// The pages that may send the minutes of a visit in more than one note.
+const VISITS = ["amiga-web", "msx-web"];
+
 /// The event in `text`, if it has exactly the fields of a game played or of a page opened, each
-/// with a value it may have; otherwise null.
+/// with a value it may have; otherwise null. The Amiga's and the MSX's pages may add `more: true`: the
+/// minutes of a visit already counted (issue #243).
 export function validate(text) {
   if (typeof text !== "string" || text.length > MOST_BYTES) return null;
   let value;
@@ -79,14 +83,16 @@ export function validate(text) {
     return null;
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const keys = Object.keys(value);
+  const { more, ...known } = value;
+  if (Object.hasOwn(value, "more") && !(more === true && VISITS.includes(value.platform))) return null;
+  const keys = Object.keys(known);
   const [fields, rules] = Object.hasOwn(value, "webgpu") ? [OPENING_FIELDS, OPENING_RULES] : [FIELDS, RULES];
   if (keys.length !== fields.length || !fields.every(key => Object.hasOwn(value, key))) return null;
   return fields.every(key => rules[key](value[key])) ? value : null;
 }
 
 /// The data point for Analytics Engine: the platform as the index, the texts as blob1 to blob9,
-/// the numbers as double1 to double5. scripts/stats-query.sh reads them in this order.
+/// the numbers as double1 to double5, and in double6 1 for the minutes of a visit already counted. scripts/stats-query.sh reads them in this order.
 export function dataPoint(event) {
   return {
     indexes: [event.platform],
@@ -101,7 +107,7 @@ export function dataPoint(event) {
       event.browser,
       event.os,
     ],
-    doubles: [event.minutes, event.seasons, event.browser_major, event.os_major, event.v],
+    doubles: [event.minutes, event.seasons, event.browser_major, event.os_major, event.v, event.more ? 1 : 0],
   };
 }
 

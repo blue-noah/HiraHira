@@ -135,6 +135,10 @@ function page({ hostname = "hirahira.keepcalm.fun", navigator = {} } = {}) {
       fake.document.visibilityState = "hidden";
       documentListeners.visibilitychange?.();
     },
+    show: () => {
+      fake.document.visibilityState = "visible";
+      documentListeners.visibilitychange?.();
+    },
     leave: () => listeners.pagehide?.(),
     tick: milliseconds => { clock += milliseconds; },
     beacons,
@@ -208,7 +212,7 @@ test("a copy of the page served elsewhere, as in development, sends nothing", ()
   assert.equal(tab.beacons.length, 0);
 });
 
-for (const [site, platform] of [["amiga", "amiga-web"], ["msx", "msx-web"]]) test(`the ${site} page sends once how long it was open`, () => {
+for (const [site, platform] of [["amiga", "amiga-web"], ["msx", "msx-web"]]) test(`the ${site} page sends how long it was looked at, once a visit`, () => {
   const hostname = `${site}.hirahira.keepcalm.fun`;
   const tab = page({ hostname });
   assert.equal(client.watchPage(tab, platform), true);
@@ -224,4 +228,24 @@ for (const [site, platform] of [["amiga", "amiga-web"], ["msx", "msx-web"]]) tes
   left.document.visibilityState = "visible";
   left.leave();
   assert.equal(left.beacons.length, 1, "closing without hiding first sends too");
+
+  // Who comes back is not a new visit: only the minutes since then, without those spent elsewhere.
+  tab.tick(30 * 60000);
+  tab.show();
+  tab.tick(12.2 * 60000);
+  tab.hide();
+  tab.leave();
+  assert.equal(tab.beacons.length, 2);
+  const more = tab.beacons[1].body;
+  assert.deepEqual([more.platform, more.minutes, more.more], [platform, 12, true]);
+  assert.notEqual(endpoint.validate(JSON.stringify(more)), null);
+  assert.equal(event.more, undefined);
+  // A glance sends nothing, but its seconds are kept: 7.6 + 12.2 + 0.3 + 0.7 minutes are 21 in all.
+  for (const [minutes, notes] of [[0.3, 2], [0.7, 3]]) {
+    tab.show();
+    tab.tick(minutes * 60000);
+    tab.hide();
+    assert.equal(tab.beacons.length, notes);
+  }
+  assert.equal(tab.beacons.reduce((sum, { body }) => sum + body.minutes, 0), 21);
 });

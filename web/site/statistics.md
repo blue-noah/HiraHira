@@ -29,7 +29,7 @@ To learn how long games last, which machines play them and which browsers cannot
 - `os`: the system's family, such as ios
 - `os_major`: the system's major version, when it is known
 
-Games longer than 600 minutes count as 600. The Amiga and MSX sites send only how long their play pages were open.
+Games longer than 600 minutes count as 600. The Amiga and MSX sites send only how long their play pages were looked at: one note when you leave the page, and one more with the minutes since then if you come back to it, marked as more of a visit already counted.
 
 ## What it never says
 

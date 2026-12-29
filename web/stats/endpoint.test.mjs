@@ -37,9 +37,20 @@ test("a valid event is written and answered with 204 and no body", async () => {
     {
       indexes: ["desktop"],
       blobs: ["desktop", "0.1.0", "1000-9999", "50-69", "apple", "m2", "1280-1919", "none", "macos"],
-      doubles: [13, 3, 0, 15, 1],
+      doubles: [13, 3, 0, 15, 1, 0],
     },
   ]);
+});
+
+test("the emulators' pages may send more minutes of a visit, the others not", async () => {
+  const event = { ...JSON.parse(DESKTOP), platform: "amiga-web" };
+  const { status, written } = await post(JSON.stringify({ ...event, more: true }));
+  assert.equal(status, 204);
+  assert.equal(written[0].doubles[5], 1);
+  assert.equal((await post(JSON.stringify(event))).written[0].doubles[5], 0);
+  for (const wrong of [{ more: false }, { more: 1 }, { more: true, platform: "web" }, { more: true, platform: "desktop" }]) {
+    assert.equal((await post(JSON.stringify({ ...event, ...wrong }))).status, 400);
+  }
 });
 
 const OPENING = { v: 1, webgpu: "missing", screen: "852x393", pixel_ratio: 3, language: "it", browser: "safari", browser_major: 18, os: "ios", os_major: 18 };

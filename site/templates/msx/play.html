@@ -48,8 +48,8 @@
 {% include "footer.html" %}
 
 <script type="module">
-  // The page cannot see the game inside the emulator: only the time this page was open is sent, once,
-  // anonymously, and nothing with Do Not Track or Global Privacy Control (ADR 0034).
+  // The page cannot see the game inside the emulator: only how long this page was looked at is
+  // sent, anonymously, and nothing with Do Not Track or Global Privacy Control (ADR 0034).
   import("{{ <address path="stats.js"/> }}").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
 
 {% include "player.js.txt" %}
