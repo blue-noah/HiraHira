@@ -23,11 +23,16 @@
 //! dithered: ink and paper stay 0–2, its other pixels take the nearest colour among those of the
 //! row, and count in the choice of the colours like the painting.
 //!
+//! **Pixels that pack** (issue #242): among the colours that are as good as the nearest, or worse by less
+//! than the eye sees ([`SLACK`]), a pixel takes the one that goes on with a piece already drawn above it
+//! ([`Copy`]), and the dithering carries the difference on. The LZ then finds longer copies: the four
+//! gardens take 12 % less room on the disk, and the game reads them as before.
+//!
 //! **The order of the colours** inside a set does not show on the screen, but the LZ sees it: at the
 //! end each set takes the order of the one before it in its slot ([`Painting::align`]), so that a
 //! tone keeps its index down the screen and the packer finds longer copies.
 
-use super::colour::{Lab, Rgb, lab, nearest, rgb_of};
+use super::colour::{Lab, Rgb, distance, lab, nearest, rgb_of};
 use super::layout::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use super::pack::pack;
 use super::palette::{PAINTING_START, ROUNDS, STATIC};
@@ -45,6 +50,13 @@ pub const SETS: usize = BANDS + 1;
 pub const GROUP: usize = 16;
 /// The strength of the dithering.
 pub const STRENGTH: f32 = 0.5;
+/// How much further than the nearest colour, in Oklab, a colour that packs better can be. Looked at on
+/// the four gardens: 0.01 does not show even three times as large, 0.03 draws streaks.
+pub const SLACK: f32 = 0.01;
+/// The rows above, and the columns on each side, in which a piece to go on with is looked for.
+const ABOVE: (usize, usize) = (12, 24);
+/// The most pixels compared to choose the piece.
+const COMPARED: usize = 11;
 
 const WIDTH: usize = SCREEN_WIDTH.cast_unsigned() as usize;
 const HEIGHT: usize = SCREEN_HEIGHT.cast_unsigned() as usize;
@@ -202,6 +214,60 @@ fn samples(targets: &[Target], rows: core::ops::Range<usize>) -> Vec<Lab> {
         .collect()
 }
 
+/// The colours of a row, with their index on the screen, and the colour a pixel wants.
+struct Wanted<'a> {
+    indices: &'a [u8],
+    colours: &'a [Lab],
+    colour: Lab,
+}
+
+impl Wanted<'_> {
+    /// The place among the row's colours of the pixel `index`, if it is at most `limit` from the colour.
+    fn near(&self, index: u8, limit: f32) -> Option<usize> {
+        let place = self.indices.iter().position(|other| *other == index)?;
+        (distance(self.colours[place], self.colour).sqrt() <= limit).then_some(place)
+    }
+}
+
+/// The piece above that a row is going on with: how many pixels back it is, if there is one.
+#[derive(Default)]
+struct Copy {
+    back: Option<usize>,
+}
+
+impl Copy {
+    /// The colour for the pixel at `at`, which wants `wanted`, among those of its row: that of the piece
+    /// it goes on with, if it is good enough; or else that of the piece above most like the pixels just
+    /// drawn, to the left if `forward`; or else the nearest.
+    fn choose(&mut self, pixels: &[u8], at: usize, forward: bool, wanted: &Wanted) -> usize {
+        let best = nearest(wanted.colours, wanted.colour);
+        let limit = distance(wanted.colours[best], wanted.colour).sqrt() + SLACK;
+        let follow = |back: usize| wanted.near(pixels[at.checked_sub(back)?], limit);
+        if let Some(place) = self.back.and_then(follow) {
+            return place;
+        }
+        let x = at % WIDTH;
+        let drawn = if forward { x } else { WIDTH - 1 - x }.min(COMPARED);
+        let (rows, columns) = ABOVE;
+        let mut found = (0, None);
+        for back in (1..=rows).flat_map(|row| row * WIDTH - columns..=row * WIDTH + columns) {
+            let Some(place) = follow(back) else { continue };
+            let same = (1..=drawn)
+                .map(|step| if forward { at - step } else { at + step })
+                .take_while(|before| {
+                    before.checked_sub(back).is_some_and(|from| pixels[from] == pixels[*before])
+                })
+                .count();
+            let score = 1 + 2 * same + usize::from(place == best);
+            if score > found.0 {
+                found = (score, Some((back, place)));
+            }
+        }
+        self.back = found.1.map(|(back, _)| back);
+        found.1.map_or(best, |(_, place)| place)
+    }
+}
+
 /// The colour sets for the screen `targets`, in Oklab, already at 24 bits.
 #[must_use]
 pub fn sets(targets: &[Target]) -> Vec<Vec<Lab>> {
@@ -257,6 +323,7 @@ pub fn quantize(targets: &[Target], statics: Vec<Rgb>) -> Painting {
             }
         }
         let forward = y % 2 == 0;
+        let mut copy = Copy::default();
         for step in 0..WIDTH {
             let x = if forward { step } else { WIDTH - 1 - step };
             let at = y * WIDTH + x;
@@ -265,7 +332,8 @@ pub fn quantize(targets: &[Target], statics: Vec<Rgb>) -> Painting {
                 Target::Mount(colour) => pixels[at] = indices[nearest(&colours, colour)],
                 Target::Painted(_) => {
                     let colour = work[at];
-                    let chosen = nearest(&colours, colour);
+                    let wanted = Wanted { indices: &indices, colours: &colours, colour };
+                    let chosen = copy.choose(&pixels, at, forward, &wanted);
                     pixels[at] = indices[chosen];
                     let error = [0, 1, 2].map(|axis| (colour[axis] - colours[chosen][axis]) * STRENGTH);
                     let ahead = if forward { x + 1 } else { x.wrapping_sub(1) };
@@ -422,6 +490,30 @@ mod tests {
             let painting = read(&std::fs::read(path).unwrap());
             assert!(painting.clone().align() == painting, "{season}");
         }
+    }
+
+    #[test]
+    fn a_pixel_goes_on_with_the_piece_above_only_if_its_colour_is_as_good() {
+        let colours = [[0.5, 0.0, 0.0], [0.508, 0.0, 0.0], [0.6, 0.0, 0.0]];
+        let indices = [32, 33, 34];
+        let wanted =
+            |lightness| Wanted { indices: &indices, colours: &colours, colour: [lightness, 0.0, 0.0] };
+        // The row above has 33 33 34 34, and this one starts with 33 33.
+        let mut pixels = vec![0; 2 * WIDTH];
+        pixels[100..104].copy_from_slice(&[33, 33, 34, 34]);
+        pixels[WIDTH + 100..WIDTH + 102].copy_from_slice(&[33, 33]);
+        let mut copy = Copy::default();
+        assert_eq!(copy.choose(&pixels, WIDTH + 1, true, &wanted(0.5)), 0, "nothing above: the nearest");
+        assert_eq!(copy.back, None);
+        assert_eq!(copy.choose(&pixels, WIDTH + 101, true, &wanted(0.5)), 1, "a little further, but above");
+        assert_eq!(copy.back, Some(WIDTH));
+        assert_eq!(copy.choose(&pixels, WIDTH + 102, true, &wanted(0.6)), 2, "it goes on");
+        assert_eq!(copy.choose(&pixels, WIDTH + 103, true, &wanted(0.5)), 1, "34 is too far: another piece");
+        // Backwards, the pixels just drawn are on the right.
+        pixels[WIDTH + 100..WIDTH + 104].copy_from_slice(&[0, 0, 34, 34]);
+        let mut copy = Copy::default();
+        assert_eq!(copy.choose(&pixels, WIDTH + 101, false, &wanted(0.5)), 1);
+        assert_eq!(copy.back, Some(WIDTH));
     }
 
     #[test]

@@ -41,11 +41,11 @@ garden-spring -0.4
 
 | File | Bytes | LZ stream / raw |
 |------|-----:|-------------------:|
-| `garden-spring.hhp` | 125 311 | 2.63 : 1 |
-| `garden-summer.hhp` | 134 943 | 2.44 : 1 |
-| `garden-autumn.hhp` | 127 949 | 2.58 : 1 |
-| `garden-winter.hhp` | 105 795 | 3.12 : 1 |
-| `mediterranean-spring.hhp` | 144 577 | 2.27 : 1 |
+| `garden-spring.hhp` | 110 137 | 2.99 : 1 |
+| `garden-summer.hhp` | 122 116 | 2.70 : 1 |
+| `garden-autumn.hhp` | 114 394 | 2.89 : 1 |
+| `garden-winter.hhp` | 89 139 | 3.71 : 1 |
+| `mediterranean-spring.hhp` | 125 892 | 2.61 : 1 |
 | `blossoms-<season>.hhs`, four | 10 571–11 711, 44 186 in all | 5.7–6.4 : 1 |
 | `blossoms-<season>.hhc`, four, the cells the game draws | 9 238–10 602, 39 133 in all | 2.8–3.2 : 1 |
 | `sprites-<season>.hhb`, four | 19 092–19 292, 76 712 in all | 2.0 : 1 |
@@ -57,7 +57,7 @@ garden-spring -0.4
 | `question.hhq`, the cards of the question before quitting and of the pause | 5 760 | 4 pixels to a byte |
 | `service.hhe`, the words and figures of the service ema | 4 565: 7 958 unpacked | 1.7 : 1 |
 
-A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 710 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, are on the first disk at the start of `HiraHira.gme`, which the game reads before anything else, so that the loader's theme plays while the rest is read (ADR 0036 and 0045); until then they were in `extras.hhx`, on the second disk (ADR 0031). The loader, `loader.hhl`, 22 KB, is in the first part of the program, but for the pictures of the season changes, 5 KB, at the start of `HiraHira.dat` (ADR 0045). The game carries no font: the cards of the question before quitting and of the pause come already written, `question.hhq`, 5.8 KB in the executable (ADR 0026), and the words of the service ema, `service.hhe`, 8 KB drawn with the same rasteriser, are read from `HiraHira.dat` only when D opens it (ADR 0035).
+A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make about 650 KB: with the executable they fit on an ADF (about 860 KB usable), the first disk, which plays alone. The sway frames, 188 312 bytes for the four seasons, would not fit as well: they are in `extras.hhx`, which goes on the optional second disk (`amiga/build/hirahira-extra.adf`, volume `HiraHiraExtra`, as `HiraHira.ext`), with about 690 KB left there for what comes next. The sounds, `sounds.hha`, are on the first disk at the start of `HiraHira.gme`, which the game reads before anything else, so that the loader's theme plays while the rest is read (ADR 0036 and 0045); until then they were in `extras.hhx`, on the second disk (ADR 0031). The loader, `loader.hhl`, 22 KB, is in the first part of the program, but for the pictures of the season changes, 5 KB, at the start of `HiraHira.dat` (ADR 0045). The game carries no font: the cards of the question before quitting and of the pause come already written, `question.hhq`, 5.8 KB in the executable (ADR 0026), and the words of the service ema, `service.hhe`, 8 KB drawn with the same rasteriser, are read from `HiraHira.dat` only when D opens it (ADR 0035).
 
 ## Screen and colours
 
@@ -67,6 +67,7 @@ A raw painting is 640 × 512 = 327 680 bytes. Paintings, flowers and digits make
 - **The mount's colours** are quantised together with the painting: ink and paper stay colours 0–2, the rest (silk, gold, wood, lacquer, cord) takes the nearest colour among those of the painting on its row, without dithering, and counts in the choice of those colours.
 - **The copper**: colours 32–47 (group A) and 48–63 (group B) are reloaded in turn every 32 frame rows, 16 bands. There are 17 sets of 16 colours. Set 0 lives only in band 0, in slot B; set k ≥ 1 is loaded at the start of band k − 1, into A if k − 1 is even and into B if it is odd, and lives in bands k − 1 and k. At the top A ← 1 and B ← 0 are loaded; in band b (1–15) the slot of b is reloaded with set b + 1, and in the first 4 rows of the band that slot is not used.
 - **The choice of colours** is for all the bands together (`copper.rs`): set 0 is the median cut of band 0; then, band by band, the new set is chosen with a grouped k-means in Oklab, in which the pixels of the band (without the reload rows) can take the previous set and the new one, and those of the next band, at weight ½, only the new one. Each colour is rounded to 24 bits, like the AGA registers. Then serpentine Floyd–Steinberg at half strength in Oklab: each pixel of the painting chooses only among the colours valid on its row, never among 0–31.
+- **Pixels that pack** (`SLACK` in `copper.rs`): a pixel of the painting may take a colour up to 0.01 in Oklab further than the nearest, if with it the row goes on with a piece already drawn in the rows above; the dithering carries the difference on. The four paintings take 58 212 bytes less, 12 %. At 0.01 it does not show even three times as large; at 0.03 it saves 28 % and draws streaks. The order of the colours in the sets depends on it: after generating the paintings again, the test of `hirahira-amiga/src/water.rs` tells whether the colours that ripple are still those of the water.
 - **The order of the colours in a set** does not show, but the LZ sees it: each set takes the order of the one before it in its slot, two bands above, colour by colour the most alike (`Painting::align` in `copper.rs`). The four paintings take 12 378 bytes less, with the same colour in every pixel and nothing new to decode.
 - **Flowers and digits** are squeezed by 15/16 horizontally, so on the screen they come back round: an open flower is 36 pixels high, 38 with the outline. The flower masters are round and the squeeze happens while reducing, along the screen's horizontal even in the turned frames.
 - **The mask** of the flowers: a pixel is drawn if the flower covers it by at least 0.35, the threshold that measures best with the halftones. **The rim's halftones** take the colour of the flower over the background it will have underneath, the average colour of the veiled field of the season's painting: `colour · α + background · (1 − α)`.

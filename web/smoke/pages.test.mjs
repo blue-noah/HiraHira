@@ -218,7 +218,8 @@ test("the maps of the Amiga's disks have every block, and the assets of today", 
       assert.equal(matches(path, /h1v(\d+)h-1z/g).reduce((sum, blocks) => sum + Number(blocks), 0), told[kind], kind);
     }
   }
-  assert.ok(disks[0].runs.filter(([kind]) => kind === "paintings").reduce((sum, [, blocks]) => sum + blocks, 0) > 880 && plate.includes("more than half of the disk"));
+  const paintings = disks[0].runs.filter(([kind]) => kind === "paintings").reduce((sum, [, blocks]) => sum + blocks, 0);
+  assert.ok(paintings > 790 && paintings < 880 && plate.includes("almost half of the disk"));
 });
 
 test("the MSX's plates tell what the sources of its ROM say", async () => {
