@@ -515,10 +515,11 @@ impl Engine {
         next: 0,
     };
 
-    /// The composer of seed `seed` in [`Engine::OFF`], as in [`Engine::new`].
+    /// As [`Engine::new`], in place, for a sound opened again: nothing of the game before is left,
+    /// neither its notes nor what it had still to do, but the volume, which has its own command.
     #[optimize(size)]
-    pub const fn seed(&mut self, seed: u32) {
-        self.score = Score::new(seed);
+    pub fn renew(&mut self, seed: u32) {
+        *self = Self { quiet: self.quiet, ..Self::new(seed) };
     }
 
     /// The music and the ambience of season `season` from their start, as when the game starts.
@@ -1329,6 +1330,19 @@ mod tests {
         assert_eq!(engine.notes[engine.pad].stage, Stage::Release);
         // Out of range, the theme.
         assert_eq!(bank.season(9), bank.season(THEME));
+    }
+
+    #[test]
+    fn a_sound_opened_again_has_nothing_of_the_game_before() {
+        let bytes = bytes();
+        let bank = Bank::parse(&bytes).unwrap();
+        let (mut engine, _) = engine(&bank, 1, 150);
+        // Left in a season change, with a season still to come.
+        for command in [Command::Cue(3), Command::Calm(false), Command::Begin(2), Command::Master(1)] {
+            engine.command(&bank, command);
+        }
+        engine.renew(7);
+        assert_eq!(engine, Engine { quiet: 3, ..Engine::new(7) });
     }
 
     #[test]
