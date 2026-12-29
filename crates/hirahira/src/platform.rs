@@ -271,8 +271,11 @@ mod native {
         /// why and the game goes on.
         fn write(&self, name: &str, text: &str) {
             let Some(folder) = &self.folder else { return };
-            let written =
-                std::fs::create_dir_all(folder).and_then(|()| std::fs::write(folder.join(name), text));
+            // Beside it first, and then in its place: a write cut short leaves the file of before.
+            let beside = folder.join(format!("{name}.new"));
+            let written = std::fs::create_dir_all(folder)
+                .and_then(|()| std::fs::write(&beside, text))
+                .and_then(|()| std::fs::rename(&beside, folder.join(name)));
             if let Err(error) = written {
                 report(&error);
             }
@@ -556,9 +559,11 @@ mod web {
     /// In the browser the event loop goes on after returning: errors reach the console.
     #[allow(clippy::unnecessary_wraps, reason = "same signature as the macOS version")]
     pub(crate) fn run(event_loop: EventLoop<Ready>, app: App) -> Result<(), Box<dyn std::error::Error>> {
-        // Without this a program that stops says only "unreachable" in the browser.
+        // Without this a program that stops says only "unreachable" in the browser, and the player sees
+        // a still picture: the page says what to do.
         std::panic::set_hook(Box::new(|panic| {
             console_error(&JsValue::from_str(&format!("HiraHira: {panic}")));
+            tell("hirahira-panic", &panic.to_string());
         }));
         event_loop.spawn_app(app);
         Ok(())

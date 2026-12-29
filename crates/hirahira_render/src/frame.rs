@@ -409,7 +409,6 @@ impl Frame {
         }
         for instance in &mut self.instances {
             instance.grey = amount;
-            instance.colour = greyed(instance.colour, amount);
         }
         for ornament in &mut self.ornaments {
             ornament.grey = amount;
