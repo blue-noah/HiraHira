@@ -29,15 +29,15 @@ pub type Pool = (u8, u16);
 /// The water of the four paintings, season by season: the colours with at least four pixels out of
 /// five in the ellipse of the water (`hirahira_render`, `weather.rs`), and none on the scroll's silk.
 pub const POOLS_OF: [[Pool; POOLS]; 4] = [
-    [(15, 1 << 4 | 1 << 5), (16, 1 | 1 << 4 | 1 << 13), (14, 1), (0, 0)],
+    [(15, 1 << 4 | 1 << 5), (16, 1 << 2 | 1 << 5 | 1 << 7), (14, 1 << 7), (0, 0)],
     [
         (8, 1 << 5),
         (9, 1 << 3 | 1 << 6 | 1 << 10 | 1 << 14),
-        (10, 1 << 2 | 1 << 3 | 1 << 6 | 1 << 13 | 1 << 15),
+        (10, 1 << 2 | 1 << 6 | 1 << 8 | 1 << 10 | 1 << 14),
         (0, 0),
     ],
-    [(13, 1 << 4 | 1 << 5 | 1 << 8), (14, 1 << 1 | 1 << 5), (15, 1 << 5), (0, 0)],
-    [(10, 1 << 12 | 1 << 14), (11, 1 << 3), (0, 0), (0, 0)],
+    [(13, 1 << 4 | 1 << 5 | 1 << 9), (14, 1 << 6 | 1 << 12), (15, 1 << 5), (0, 0)],
+    [(10, 1 << 12 | 1 << 14), (11, 1 << 7), (0, 0), (0, 0)],
 ];
 
 /// The light of a ripple, step by step, in 256ths over the colour as it is: long and dark in the
