@@ -117,6 +117,39 @@ test("other content types and large bodies are refused", async () => {
   assert.equal((await post(DESKTOP, { "Content-Length": "lots" })).status, 413);
 });
 
+test("a body over the limit is not read to its end, whatever its length says", async () => {
+  // 64 bytes at a time, without an end and without a Content-Length.
+  let [read, cancelled] = [0, false];
+  const endless = new ReadableStream({
+    pull(controller) {
+      read += 64;
+      if (read > 100 * endpoint.MOST_BYTES) controller.error(new Error("read to the end"));
+      else controller.enqueue(new Uint8Array(64).fill(120));
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const send = body => {
+    const whole = new Request("https://hirahira.keepcalm.fun/api/stats", { method: "POST", headers: { "Content-Type": "text/plain" }, body, duplex: "half" });
+    const env = { STATS: binding() };
+    return endpoint.onRequest({ request: whole, env }).then(({ status }) => [status, env.STATS.written.length]);
+  };
+  assert.deepEqual(await send(endless), [413, 0]);
+  assert.ok(read <= endpoint.MOST_BYTES + 256, `${read} bytes read`);
+  assert.ok(cancelled);
+  // The limit itself still passes, in pieces that cut a character, and counts bytes, not characters.
+  const pieces = text => new ReadableStream({
+    start(controller) {
+      const bytes = new TextEncoder().encode(text);
+      for (let at = 0; at < bytes.length; at += 7) controller.enqueue(bytes.slice(at, at + 7));
+      controller.close();
+    },
+  });
+  assert.deepEqual(await send(pieces(DESKTOP.padEnd(endpoint.MOST_BYTES))), [204, 1]);
+  assert.deepEqual(await send(pieces(DESKTOP.padEnd(endpoint.MOST_BYTES + 1))), [413, 0]);
+  assert.deepEqual(await send(pieces("é".repeat(endpoint.MOST_BYTES / 2))), [400, 0], "read whole");
+  assert.deepEqual(await send(pieces("é".repeat(endpoint.MOST_BYTES / 2 + 1))), [413, 0]);
+});
+
 test("anything but the exact schema is refused with 400, and nothing is written", async () => {
   const event = JSON.parse(DESKTOP);
   const changed = (key, value) => JSON.stringify({ ...event, [key]: value });

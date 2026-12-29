@@ -248,7 +248,7 @@
     // One anonymous note for the page and one per game, and none with Do Not Track or Global Privacy
     // Control: without the script the game plays all the same.
     try {
-      const stats = await import("/stats.js?v=ec7f44a5f263");
+      const stats = await import("/stats.js?v=284e799fd536");
       stats.reportOpening(window, webgpu);
       if (!missing) stats.watchGames(window, gpuInfo);
     } catch (error) {

@@ -7,6 +7,7 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -81,9 +82,9 @@ test("the headers have what Pages added by itself, and no path sets one twice", 
   }
 });
 
-test("the script of the visits goes once in every page, and not in the 404 nor in the players", async () => {
+test("the script of the visits goes once in every page, and not in the 404, in /status nor in the players", async () => {
   const page = "<!doctype html><body><p>a page</p></body></html>";
-  const paths = ["index.html", "play.html", "flowers/ume.html", "404.html", "player/index.html", "player-build/1/index.html"];
+  const paths = ["index.html", "play.html", "flowers/ume.html", "404.html", "status.html", "player/index.html", "player-build/1/index.html"];
   const run = (site, folder) => execFileSync("node", [join(here, "visits.mjs"), site, folder], { stdio: "pipe" });
   for (const site of ["main", "amiga", "msx"]) {
     const folder = await mkdtemp(join(tmpdir(), "hirahira-visits-"));
@@ -91,6 +92,7 @@ test("the script of the visits goes once in every page, and not in the 404 nor i
       await mkdir(join(folder, path, ".."), { recursive: true });
       await writeFile(join(folder, path), page);
     }
+    await cp(join(here, `../${site === "main" ? "site" : site}/stats.js`), join(folder, "stats.js"));
     run(site, folder);
     for (const [index, path] of paths.entries()) {
       const count = (await readFile(join(folder, path), "utf8")).split("static.cloudflareinsights.com/beacon.min.js").length - 1;
@@ -98,4 +100,33 @@ test("the script of the visits goes once in every page, and not in the 404 nor i
     }
     if (site !== "msx") assert.throws(() => run(site, folder), "a second time");
   }
+});
+
+test("with Do Not Track or Global Privacy Control no page asks for the script of the visits", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "hirahira-visits-"));
+  await writeFile(join(folder, "index.html"), "<!doctype html><body></body>");
+  await cp(join(here, "../site/stats.js"), join(folder, "stats.js"));
+  const visits = () => execFileSync("node", [join(here, "visits.mjs"), "main", folder], { stdio: "pipe" });
+  visits();
+  const html = await readFile(join(folder, "index.html"), "utf8");
+  const [, code] = html.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(!html.includes("<script "), "nothing the browser loads by itself");
+  const asked = (navigator, page = {}) => {
+    const added = [];
+    const document = { createElement: name => ({ name, dataset: {} }), body: { append: element => added.push(element) } };
+    runInNewContext(code, { navigator, window: page, document });
+    return added;
+  };
+  for (const [navigator, page] of [[{ doNotTrack: "1" }], [{ globalPrivacyControl: true }], [{ doNotTrack: "1", globalPrivacyControl: true }], [{ msDoNotTrack: "1" }], [{}, { doNotTrack: "1" }]]) {
+    assert.deepEqual(asked(navigator, page), [], JSON.stringify([navigator, page]));
+  }
+  for (const navigator of [{}, { doNotTrack: null, globalPrivacyControl: false }, { doNotTrack: "0" }, { doNotTrack: "unspecified" }]) {
+    const [script, ...more] = asked(navigator);
+    assert.deepEqual([script.name, script.src, more.length], ["script", "https://static.cloudflareinsights.com/beacon.min.js", 0], JSON.stringify(navigator));
+    assert.match(JSON.parse(script.dataset.cfBeacon).token, /^[0-9a-f]{32}$/);
+  }
+  // Without the statistics' own test nothing is published.
+  await writeFile(join(folder, "index.html"), "<!doctype html><body></body>");
+  await writeFile(join(folder, "stats.js"), "export const refused = () => false;");
+  assert.throws(visits);
 });

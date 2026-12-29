@@ -12,8 +12,7 @@
 const BUILD = "";
 /// The pages, which name their build and their files.
 const PAGES = [];
-/// The files, each with its SHA-256: their addresses change with their content. An HTML file, the page of
-/// an emulator, has none: Cloudflare adds its visits' beacon to it.
+/// The files, each with its SHA-256: their addresses change with their content.
 const FILES = [];
 
 const PREFIX = "hirahira-";

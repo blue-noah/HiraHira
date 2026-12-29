@@ -126,6 +126,25 @@ export function refused(headers) {
   return headers.get("DNT") === "1" || headers.get("Sec-GPC") === "1";
 }
 
+/// The body as text, or null if it is over MOST_BYTES: the rest is not read. The length in the headers
+/// is only what the sender says, and may be missing.
+async function read(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let [text, size] = ["", 0];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MOST_BYTES) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 const answer = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 
 /// The endpoint itself: 204 when the event is written, or refused by Do Not Track or Global
@@ -141,8 +160,8 @@ export async function onRequest({ request, env }) {
   if (type !== "text/plain" && type !== "application/json") return answer(415);
   const length = Number(request.headers.get("Content-Length") ?? 0);
   if (!(length <= MOST_BYTES)) return answer(413);
-  const text = await request.text();
-  if (text.length > MOST_BYTES) return answer(413);
+  const text = await read(request);
+  if (text === null) return answer(413);
   if (refused(request.headers)) return answer(204);
   const event = validate(text);
   if (event === null) return answer(400);
