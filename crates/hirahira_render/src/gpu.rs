@@ -1,9 +1,9 @@
 //! The part that talks to the GPU: surface, textures, pipelines, drawing of the batches.
 
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hirahira_game::{Insets, PondView, Scene};
 use hirahira_garden::Season;
@@ -86,8 +86,8 @@ pub struct Renderer {
     /// What the driver says of the GPU: the desktop app keeps only its vendor and generation for
     /// the anonymous statistics (ADR 0034).
     adapter: wgpu::AdapterInfo,
-    /// Set when the device is lost: see [`Renderer::is_lost`].
-    lost: Arc<AtomicBool>,
+    /// Why the device is lost, once it is: see [`Renderer::loss`].
+    lost: Arc<OnceLock<String>>,
 }
 
 /// Device, textures and pipelines: draws a scene into any texture.
@@ -197,9 +197,11 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
-        let lost = Arc::new(AtomicBool::new(false));
+        let lost = Arc::new(OnceLock::new());
         let tell = Arc::clone(&lost);
-        device.set_device_lost_callback(move |_, _| tell.store(true, Ordering::Relaxed));
+        device.set_device_lost_callback(move |reason, why| {
+            let _ = tell.set(format!("{reason:?}: {why}"));
+        });
         let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
         Ok(Self { surface, config, painter, insets: Insets::NONE, adapter: adapter.get_info(), lost })
     }
@@ -217,11 +219,11 @@ impl Renderer {
         }));
     }
 
-    /// The GPU has gone: its process or its driver has started again, or a phone has taken it back.
-    /// This drawing shows nothing more, and says no error: a new one is needed.
+    /// Why the GPU has gone, if it has: its process or its driver has started again, or a phone has
+    /// taken it back. This drawing shows nothing more, and says no error: a new one is needed.
     #[must_use]
-    pub fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+    pub fn loss(&self) -> Option<&str> {
+        self.lost.get().map(String::as_str)
     }
 
     /// The GPU's name and PCI vendor, as the driver gives them; the vendor is 0 when the driver

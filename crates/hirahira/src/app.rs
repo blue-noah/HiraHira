@@ -359,13 +359,13 @@ impl App {
 
     /// The GPU has gone: a new drawing is prepared on the one there is now, with its paintings, and
     /// the game waits paused. If the GPUs keep going, the game stops and says why.
-    fn draw_again(&mut self, event_loop: &ActiveEventLoop) {
+    fn draw_again(&mut self, event_loop: &ActiveEventLoop, why: Box<dyn std::error::Error>) {
         self.renderer = None;
         self.losses += 1;
         if self.losses > MOST_LOSSES {
-            return self.fail(event_loop, "the GPU keeps going away".into());
+            return self.fail(event_loop, why);
         }
-        platform::report(&*Box::<dyn std::error::Error>::from("the GPU went away: drawing again"));
+        platform::report(why.as_ref());
         self.set_paused(true);
         if let Some(window) = &self.window {
             self.requested = vec![self.menu.settings().arena];
@@ -988,8 +988,9 @@ impl ApplicationHandler<Ready> for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                if self.renderer.as_ref().is_some_and(Renderer::is_lost) {
-                    self.draw_again(event_loop);
+                if let Some(why) = self.renderer.as_ref().and_then(Renderer::loss) {
+                    let why = format!("the GPU went away ({why})");
+                    self.draw_again(event_loop, why.into());
                 }
                 self.frame();
             }
