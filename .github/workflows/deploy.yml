@@ -1,4 +1,7 @@
 name: deploy
+# The commit it publishes: the CI reads it in the name of the last deploy that succeeded, to build again
+# what has not been published since (the `changes` job of ci.yml). Keep the two in step.
+run-name: deploy ${{ github.event.workflow_run.head_sha }}
 
 # Publishes the three sites as Cloudflare Workers with static assets (ADR 0054), after every green CI
 # run on main. It publishes the very packages the CI built and checked, without building them again:
@@ -17,8 +20,10 @@ on:
 permissions:
   contents: read
 
+# A CI run with nothing to publish, red or weekly, starts this workflow too, and skips it. It has a group
+# of its own: a group keeps only one run waiting, and it would take the place of a real deploy.
 concurrency:
-  group: deploy
+  group: deploy${{ !(github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') && format('-nothing-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,7 +47,10 @@ jobs:
     steps:
       - name: Missing secrets
         if: env.CONFIGURED != 'true'
-        run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the secrets, nothing published"
+        # An error: a green deploy tells the CI that everything up to its commit is published.
+        run: |
+          echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the secrets, nothing published"
+          exit 1
       # The CI builds a site only when something it depends on changes: with no artifact there is
       # nothing new to publish.
       - name: Package in this run

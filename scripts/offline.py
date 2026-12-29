@@ -38,13 +38,12 @@ def main():
         if not re.search(r"^/(v|player-build)/[0-9a-f]{12}/|\?v=[0-9a-f]{12}$", address):
             sys.exit(f"offline.py: the address {address} does not change with its content")
         file = folder / address.split("?")[0].lstrip("/")
-        # Cloudflare Pages serves an HTML file without its extension, and a folder's index.html, and adds
-        # its beacon to them: their content is not checked, their address is enough.
-        page_of = file / "index.html" if address.endswith("/") else file.with_name(file.name + ".html")
-        html = not file.is_file()
-        content = (page_of if html else file).read_bytes()
+        # Cloudflare serves an HTML file without its extension, and a folder's index.html.
+        if not file.is_file():
+            file = file / "index.html" if address.endswith("/") else file.with_name(file.name + ".html")
+        content = file.read_bytes()
         digest = hashlib.sha256(content).digest()
-        files.append([address, "" if html else f"sha256-{base64.b64encode(digest).decode()}", len(content), digest.hex()])
+        files.append([address, f"sha256-{base64.b64encode(digest).decode()}", len(content), digest.hex()])
     keeps = "serviceWorker?.register(" in blank
     worker = (WORKERS / ("play-worker.js" if keeps else "removal-worker.js")).read_text(encoding="utf-8")
     build = hashlib.sha256("\n".join([blank, worker, json.dumps(files)]).encode()).hexdigest()[:12]
