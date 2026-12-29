@@ -33,7 +33,7 @@ const SMALLEST: u8 = 4;
 const BEAT: u8 = 4;
 /// The frames of a look at the storm.
 const PACE: u8 = 2;
-/// The looks for which a petal that lands is seen, and how far away it comes from.
+/// The looks for which a petal that lands is seen, and how far away it comes from: less near the left edge.
 const FLIGHT: u8 = assets::SPLASH_FLIGHT as u8 / PACE;
 const FROM: (u8, u8) = (48, 20);
 /// The blocks of 256 bytes loaded in a look.
@@ -232,13 +232,14 @@ impl Splash {
         self.next = (index + 1) % LANDING;
         let kind = index as u8 % 6;
         let (petal, sprite) = (&mut self.landing[index], &mut self.list[index]);
-        petal.x = u16::from(x - FROM.0) << 8;
+        let from = x.saturating_sub(FROM.0);
+        petal.x = u16::from(from) << 8;
         petal.y = u16::from(y - FROM.1) << 8;
-        petal.speed_x = i16::from(FROM.0) * 256 / i16::from(FLIGHT);
+        petal.speed_x = i16::from(x - from) * (256 / i16::from(FLIGHT));
         petal.speed_y = i16::from(FROM.1) * 256 / i16::from(FLIGHT);
         self.left[index] = FLIGHT;
         let tile = assets::FIRST_PETAL as u8 + kind * 4 + (index as u8 & 3);
-        *sprite = [y - FROM.1, 0, 9, assets::FIRST_SET as u8 + kind, x - FROM.0, 0, 9, tile];
+        *sprite = [y - FROM.1, 0, 9, assets::FIRST_SET as u8 + kind, from, 0, 9, tile];
     }
 
     /// The storm.

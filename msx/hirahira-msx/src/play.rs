@@ -191,6 +191,10 @@ fn play(screen: &mut Screen, menu: &mut Menu, fifty: bool) {
         }
         screen.draw(game, &changes, frames > 1);
         screen.show_sprites();
+        if changes.season {
+            // The time of the mist does not count either.
+            seen = vdp::frames();
+        }
         if quiet && vdp::frames() == now {
             sound::spare();
         }
