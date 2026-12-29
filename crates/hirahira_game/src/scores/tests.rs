@@ -236,6 +236,19 @@ fn quitting_while_typing_writes_the_row_with_the_initials_as_they_are() {
 }
 
 #[test]
+fn a_draft_has_the_row_being_typed_and_the_typing_goes_on() {
+    let mut scores = Scores::new(HighScores::default());
+    assert_eq!(scores.draft(), None);
+    scores.season_over(4, 800);
+    scores.press(Press::Up);
+    let draft = scores.draft().expect("a row is being typed");
+    assert_eq!(draft.table(4).entries(), [row("BAA", 800)]);
+    assert_eq!(scores.tables().table(4).entries(), []);
+    assert!(scores.write_now());
+    assert_eq!(*scores.tables(), draft);
+}
+
+#[test]
 fn the_scores_petal_shows_the_current_table_first_and_the_arrows_turn_the_others() {
     // Given tables for four blossoms and for six
     let mut tables = tables(&[900]);

@@ -6,6 +6,7 @@
 // Usage: node web/smoke/keys.mjs [dist folder]      (scripts/build-web.sh makes web/dist)
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { WITH_GPU } from './gpu.mjs';
 import { serve } from './serve.mjs';
 
 const folder = process.argv[2] ?? new URL('../dist', import.meta.url).pathname;
@@ -17,7 +18,7 @@ const code = label => CODES[label] ?? `Key${label}`;
 const server = await serve(folder);
 const browser = await chromium.launch({
   channel: 'chromium',
-  args: ['--enable-unsafe-webgpu', ...(process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] : [])],
+  args: WITH_GPU,
 });
 const failures = [];
 let pressed = 0;
@@ -26,7 +27,7 @@ let pressed = 0;
 async function game() {
   const page = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
   const lines = [];
-  // The browser refuses a painting, as Chromium on Linux does now and then: the game must go on.
+  // The browser refuses a painting: the game must go on.
   await page.addInitScript(() => {
     const copy = globalThis.GPUQueue?.prototype.copyExternalImageToTexture;
     let copies = 0;

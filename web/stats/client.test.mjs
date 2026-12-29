@@ -114,7 +114,7 @@ test("the lists of the page are the endpoint's", () => {
 });
 
 /// A page with what the script uses, which records the beacons it sends.
-function page({ hostname = "hirahira.keepcalm.fun", navigator = {} } = {}) {
+function page({ hostname = "hirahira.keepcalm.fun", navigator = {}, visibilityState = "visible" } = {}) {
   const listeners = {};
   const documentListeners = {};
   const beacons = [];
@@ -126,7 +126,7 @@ function page({ hostname = "hirahira.keepcalm.fun", navigator = {} } = {}) {
     location: { hostname },
     performance: { now: () => clock },
     document: {
-      visibilityState: "visible",
+      visibilityState,
       addEventListener: (type, listener) => { documentListeners[type] = listener; },
     },
     addEventListener: (type, listener) => { listeners[type] = listener; },
@@ -248,4 +248,18 @@ for (const [site, platform] of [["amiga", "amiga-web"], ["msx", "msx-web"]]) tes
     assert.equal(tab.beacons.length, notes);
   }
   assert.equal(tab.beacons.reduce((sum, { body }) => sum + body.minutes, 0), 21);
+});
+
+test("an emulator's page opened in the background counts no time until it is seen", () => {
+  const tab = page({ hostname: "amiga.hirahira.keepcalm.fun", visibilityState: "hidden" });
+  assert.equal(client.watchPage(tab, "amiga-web"), true);
+  tab.listeners.pageshow();
+  tab.tick(90 * 60000);
+  tab.leave();
+  assert.equal(tab.beacons.length, 0, "never seen, it was not a visit");
+  tab.show();
+  tab.tick(3 * 60000);
+  tab.hide();
+  tab.leave();
+  assert.deepEqual(tab.beacons.map(({ body }) => [body.minutes, body.more]), [[3, undefined]]);
 });
