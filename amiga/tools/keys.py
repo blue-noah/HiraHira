@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Presses every key of the keymap, and every direction and button of the joystick, in the real game
 in Copperline, and reads what each did in the marks of the game (hirahira-amiga/src/trace.rs). Then
-starts it without HiraHira.dat: it must say so and end.
+starts it without HiraHira.dat: it must say so and end. And on the stock A1200, a1200-stock.toml next
+to the machine given, it lets go of a key while the loader of a season change is in front.
 
     keys.py <copperline> <machine.toml> <HiraHira> <game.json> [Kickstart ROM]
 
@@ -352,6 +353,33 @@ def without_seasons(command, game):
         sys.exit("keys.py: without HiraHira.dat the game does not end with an error")
 
 
+def across_a_season(command, machine):
+    """On the stock A1200, where every season change shows the loader, a key pressed before the first
+    change of the demo is let go while the loader is in front: the game must see it, and take the
+    machine again."""
+    stock = os.path.join(os.path.dirname(machine), "a1200-stock.toml")
+    command = [stock if part == machine else part for part in command]
+    # The loader is there from second 40 to 45, whatever the ROM: the steps below say if that changes.
+    pressed, released = 36, 42.5
+    with tempfile.TemporaryDirectory() as folder:
+        steps = os.path.join(folder, "keys.txt")
+        with open(steps, "w", encoding="utf-8") as file:
+            file.write(f"key-after {pressed} {CODES['←']:#x} {(released - pressed) * 1000:.0f}\n")
+        end = ["--screenshot-after", "50", os.path.join(folder, "end.png")]
+        run = subprocess.run([*command, "--run-args", "DEMO", "--script", steps, *end],
+                             capture_output=True, text=True, check=False)  # fmt: skip
+    output = run.stdout + run.stderr
+    # The loader and the machine taken before the key are those of the start.
+    pressed_at = max(output.find(f"buttons held={LEFT}"), 0)
+    steps = r"buttons held=\d+|fubuki: open 1|change: painted|change: fade in|bare: taken"
+    found = re.findall(steps, output[pressed_at:])
+    expected = [f"buttons held={LEFT}", "fubuki: open 1", "change: painted", "buttons held=0",
+                "change: fade in", "bare: taken"]  # fmt: skip
+    if found != expected:
+        changes = difflib.unified_diff(expected, found, "expected", "found", lineterm="", n=9)
+        sys.exit("\n".join(["keys.py: a key let go behind the loader of a season change", *changes]))
+
+
 def main():
     copperline, machine, game, data, *kickstart = sys.argv[1:]
     with open(data, encoding="utf-8") as file:
@@ -369,7 +397,9 @@ def main():
     without_seasons(command, game)
     print("keys.py: without HiraHira.dat it ends with an error", flush=True)
     another_day(command, game)
-    print("keys.py: another day's garden, left without a score, keeps the table")
+    print("keys.py: another day's garden, left without a score, keeps the table", flush=True)
+    across_a_season(command, machine)
+    print("keys.py: a key let go behind the loader of a season change is let go for the game")
 
 
 if __name__ == "__main__":

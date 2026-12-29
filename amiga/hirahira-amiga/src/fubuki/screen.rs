@@ -509,7 +509,9 @@ impl State {
         false
     }
 
-    /// The window over the whole screen: borderless, behind everything, with no messages.
+    /// The window over the whole screen: borderless, behind everything, with no messages. At the start
+    /// it takes the keyboard; at a season change it leaves it to the game's window, whose pointer is
+    /// hidden too: a key released while the loader is in front would stay held for the game.
     #[optimize(size)]
     fn open_window(&mut self) -> bool {
         use intuition::{
@@ -532,7 +534,7 @@ impl State {
             WA_BACKDROP,
             1,
             WA_ACTIVATE,
-            1,
+            u32::from(self.variant == 0),
             WA_RMB_TRAP,
             1,
             WA_NO_CARE_REFRESH,
