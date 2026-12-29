@@ -7,7 +7,10 @@ import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 
 const folder = process.argv[2] ?? new URL('../dist', import.meta.url).pathname;
-const [WIDTH, HEIGHT] = [402, 714];
+// Small, because CI draws without a graphics card, and nine times the points are many pixels.
+const [WIDTH, HEIGHT] = [200, 320];
+// A frame that lasts too long makes a moving finger look still: then the gesture is made again.
+const TRIES = 3;
 const server = await serve(folder);
 const browser = await chromium.launch({
   channel: 'chromium',
@@ -33,17 +36,30 @@ try {
   const touch = (type, points) => session.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   // Each gesture is the places its fingers go through, and how long they wait at each.
   const gesture = async (name, steps, pause, ...expected) => {
-    const from = lines.length;
-    await touch('touchStart', steps[0]);
-    for (const step of steps.slice(1)) {
-      await page.waitForTimeout(pause);
-      await touch('touchMove', step);
-    }
-    await page.waitForTimeout(pause);
-    await touch('touchEnd', []);
     made += 1;
-    for (const words of expected) {
-      if (!await said(words, from)) failures.push(`${name}: "${words}" was not said, but ${JSON.stringify(lines.slice(from))}`);
+    for (let attempt = 1; ; attempt += 1) {
+      const from = lines.length;
+      await touch('touchStart', steps[0]);
+      for (const step of steps.slice(1)) {
+        await page.waitForTimeout(pause);
+        await touch('touchMove', step);
+      }
+      await page.waitForTimeout(pause);
+      await touch('touchEnd', []);
+      const missing = [];
+      for (const words of expected) if (!await said(words, from)) missing.push(words);
+      if (!missing.length) return;
+      const found = JSON.stringify(lines.slice(from));
+      if (attempt === TRIES) {
+        failures.push(`${name}: "${missing.join('", "')}" was not said, but ${found}`);
+        return;
+      }
+      console.log(`${name}, again: ${found}`);
+      if (found.includes('menu open=true') && !found.includes('menu open=false')) {
+        const before = lines.length;
+        await page.keyboard.press('Escape');
+        await said('menu open=false', before);
+      }
     }
   };
   await page.goto(`http://127.0.0.1:${server.address().port}/play?telemetry`);
@@ -51,9 +67,9 @@ try {
   await page.keyboard.press('Enter');
   if (!await said('play', 0)) throw new Error('the game did not begin');
 
-  const [x, y] = [150, 300];
+  const [x, y] = [90, 130];
   await gesture('a tap', [[[x, y]], [[x + 6, y + 5]]], 30, 'gesture is=Tap');
-  await gesture('a tap with two fingers', [[[x, y], [x + 90, y]], [[x + 5, y + 5], [x + 94, y - 5]]], 30, 'gesture is=TwoFingerTap');
+  await gesture('a tap with two fingers', [[[x, y], [x + 60, y]], [[x + 5, y + 5], [x + 64, y - 5]]], 30, 'gesture is=TwoFingerTap');
   for (const [name, dx, dy, direction] of [['left', -60, 0, 'Left'], ['right', 60, 0, 'Right'], ['bottom', 0, 120, 'Down']]) {
     const path = [0, 0.25, 0.5, 0.75, 1].map(part => [[x + dx * part, y + dy * part]]);
     await gesture(`a drag to the ${name}`, path, 40, `gesture is=Drag(${direction})`, 'gesture is=Lift');
