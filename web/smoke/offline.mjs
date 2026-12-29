@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as playwright from 'playwright';
+import { WITH_GPU } from './gpu.mjs';
 import { serve } from './serve.mjs';
 
 const dist = process.argv[2] ?? fileURLToPath(new URL('../dist', import.meta.url));
@@ -259,7 +260,7 @@ async function scenarios(browser, engine) {
 async function game() {
   const browser = await playwright.chromium.launch({
     channel: 'chromium',
-    args: ['--enable-unsafe-webgpu', ...(process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] : [])],
+    args: WITH_GPU,
   });
   [live, network, workerFrom] = [dist, 'up', null];
   const context = await browser.newContext({ viewport: { width: 640, height: 480 } });
