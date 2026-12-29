@@ -198,6 +198,8 @@ pub struct Joystick {
     pub fire: bool,
     /// The CD32 pad's blue button: turns counter-clockwise.
     pub blue: bool,
+    /// The CD32 pad's Play button: opens the menu, and goes back to the game.
+    pub play: bool,
 }
 
 /// The bits of `ReadJoyPort`, lowlevel.library's names.
@@ -216,6 +218,8 @@ mod port {
     pub const BUTTON_RED: u32 = 1 << 22;
     /// The blue button of the CD32 pad.
     pub const BUTTON_BLUE: u32 = 1 << 23;
+    /// The Play button of the CD32 pad.
+    pub const BUTTON_PLAY: u32 = 1 << 17;
 }
 
 impl Joystick {
@@ -223,8 +227,8 @@ impl Joystick {
     #[must_use]
     pub const fn from_port(bits: u32) -> Self {
         use port::{
-            BUTTON_BLUE, BUTTON_RED, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_UP, TYPE_GAME_CONTROLLER,
-            TYPE_JOYSTICK, TYPE_MASK,
+            BUTTON_BLUE, BUTTON_PLAY, BUTTON_RED, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_UP,
+            TYPE_GAME_CONTROLLER, TYPE_JOYSTICK, TYPE_MASK,
         };
         let kind = bits & TYPE_MASK;
         if kind != TYPE_GAME_CONTROLLER && kind != TYPE_JOYSTICK {
@@ -237,6 +241,7 @@ impl Joystick {
             down: bits & JOY_DOWN != 0,
             fire: bits & BUTTON_RED != 0,
             blue: bits & BUTTON_BLUE != 0,
+            play: kind == TYPE_GAME_CONTROLLER && bits & BUTTON_PLAY != 0,
         }
     }
 
@@ -259,6 +264,7 @@ impl Joystick {
             down: x1 ^ x0,
             fire: ciaa_pra & 1 << 7 == 0,
             blue: potgor & 1 << 14 == 0,
+            play: false,
         }
     }
 
@@ -272,12 +278,55 @@ impl Joystick {
             down: self.down && other.down == also,
             fire: self.fire && other.fire == also,
             blue: self.blue && other.blue == also,
+            play: self.play && other.play == also,
         }
     }
 
     /// No controller.
     pub const NONE: Self =
-        Self { left: false, right: false, up: false, down: false, fire: false, blue: false };
+        Self { left: false, right: false, up: false, down: false, fire: false, blue: false, play: false };
+}
+
+/// The CD32 pad's own buttons, which come one at a time from a register in the pad ([`REPORT`]).
+///
+/// To ask for them the game drives the pin of the fire button. On an ordinary joystick that says
+/// nothing, so with no pad in the port it asks only once in [`Pad::RARELY`] loops; and never while
+/// fire is down, when a joystick holds that same pin to the ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pad {
+    wait: u8,
+    play: bool,
+}
+
+/// How many bits the pad is asked for: blue, red, yellow, green, the two shoulder buttons and Play,
+/// low when pressed; then one high and one low, by which a pad is told from anything else.
+pub const REPORT: usize = 9;
+
+impl Pad {
+    /// The loops between two questions with no pad in the port: about a second.
+    const RARELY: u8 = 50;
+    /// And with one: a question takes about a tenth of a millisecond.
+    const OFTEN: u8 = 2;
+
+    /// `now` as the system read it, while a card is open: what is down there is still down when the game
+    /// asks again, and is not pressed anew.
+    pub const fn seen(&mut self, now: Joystick) -> Joystick {
+        *self = Self { wait: 0, play: now.play };
+        now
+    }
+
+    /// `now` with the Play button, if there is a pad; `ask` reads the [`REPORT`], the first bit lowest.
+    pub fn read(&mut self, now: Joystick, ask: impl FnOnce() -> u16) -> Joystick {
+        if self.wait > 0 {
+            self.wait -= 1;
+        } else if !now.fire {
+            let report = ask();
+            let there = report >> 7 & 0b11 == 0b01;
+            self.play = there && report & 1 << 6 == 0;
+            self.wait = if there { Self::OFTEN } else { Self::RARELY };
+        }
+        Joystick { play: self.play, ..now }
+    }
 }
 
 #[cfg(test)]
@@ -487,6 +536,45 @@ mod tests {
             Controls::default().buttons(pad),
             Buttons::RIGHT.with(Buttons::ROTATE_CLOCKWISE).with(Buttons::ROTATE_COUNTER_CLOCKWISE)
         );
+    }
+
+    #[test]
+    fn play_is_the_seventh_bit_of_a_pad_and_of_nothing_else() {
+        let read = |report| Pad::default().read(Joystick::NONE, || report).play;
+        assert!(read(0b0_1011_1111));
+        assert!(!read(0b0_1111_1111), "nothing pressed");
+        assert!(!read(0b0_1100_0000), "every other button");
+        // A joystick keeps its pin high, or low with the second button down.
+        assert!(!read(0b1_1111_1111));
+        assert!(!read(0));
+        assert!(Joystick::from_port(1 << 28 | 1 << 17).play);
+        assert!(!Joystick::from_port(3 << 28 | 1 << 17).play);
+    }
+
+    #[test]
+    fn a_joystick_is_asked_rarely_and_never_while_fire_is_down() {
+        let fire = Joystick { fire: true, ..Joystick::NONE };
+        let asked = |pad: &mut Pad, now, report| {
+            let mut asked = false;
+            let read = pad.read(now, || {
+                asked = true;
+                report
+            });
+            (asked, read.play)
+        };
+        let mut pad = Pad::default();
+        assert!((0..200).all(|_| !asked(&mut pad, fire, 0x1FF).0));
+        assert_eq!((0..510).filter(|_| asked(&mut pad, Joystick::NONE, 0x1FF).0).count(), 10);
+        // A pad is asked one loop in three, and red pressed over Play does not let go of it.
+        let mut pad = Pad::default();
+        assert_eq!(asked(&mut pad, Joystick::NONE, 0xBF), (true, true));
+        assert!((0..9).all(|_| asked(&mut pad, fire, 0xFF) == (false, true)));
+        assert_eq!(asked(&mut pad, Joystick::NONE, 0xFF), (true, false));
+        assert_eq!((0..9).filter(|_| asked(&mut pad, Joystick::NONE, 0xFF).0).count(), 3);
+        // Closed from the system's reading, the game asks at once.
+        pad.seen(Joystick { play: true, ..Joystick::NONE });
+        assert_eq!(asked(&mut pad, fire, 0xFF), (false, true));
+        assert_eq!(asked(&mut pad, Joystick::NONE, 0xFF), (true, false));
     }
 
     #[test]

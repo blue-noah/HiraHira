@@ -3,7 +3,7 @@
 
 use crate::{Action, Platform};
 
-use Contact::{Both, Down, First, Left, Right, Second, Up};
+use Contact::{Both, Down, First, Left, PadPlay, Right, Second, Up};
 
 /// What a hand does on a joystick with one stick and two buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +22,8 @@ pub enum Contact {
     Second,
     /// The two buttons pressed together ([`Together`]).
     Both,
+    /// The Play button, which only the CD32 pad has.
+    PadPlay,
 }
 
 impl Contact {
@@ -36,6 +38,7 @@ impl Contact {
             First => "First button",
             Second => "Second button",
             Both => "Both buttons together",
+            PadPlay => "Play on a CD32 pad",
         }
     }
 }
@@ -58,10 +61,10 @@ pub const JOYSTICK: &[(Action, Contacts)] = &[
 ];
 
 /// Where a platform differs. On the Amiga the gesture opens the menu, which is the pause too, and up
-/// turns the pair as well, for the joysticks with one button.
+/// turns the pair as well, for the joysticks with one button; the CD32 pad has a button for the menu.
 pub const JOYSTICK_OVERRIDES: &[(Platform, Action, Contacts)] = &[
     (Platform::Amiga, Action::RotateClockwise, &[&[First], &[Up]]),
-    (Platform::Amiga, Action::OpenMenu, &[&[Both]]),
+    (Platform::Amiga, Action::OpenMenu, &[&[Both], &[PadPlay]]),
     (Platform::Amiga, Action::Pause, &[]),
 ];
 
@@ -146,7 +149,7 @@ mod tests {
             .filter(|&action| contacts(Platform::Amiga, action) != contacts(Platform::Msx, action))
             .collect();
         assert_eq!(differ, [Action::RotateClockwise, Action::OpenMenu, Action::Pause]);
-        assert_eq!(contacts(Platform::Amiga, Action::OpenMenu), [[Both]]);
+        assert_eq!(contacts(Platform::Amiga, Action::OpenMenu), [[Both], [PadPlay]]);
         assert_eq!(contacts(Platform::Msx, Action::Pause), [[Both]]);
         assert_eq!(contacts(Platform::Msx, Action::Move), [[Left, Right]]);
         assert!(contacts(Platform::Amiga, Action::Service).is_empty());
@@ -155,11 +158,12 @@ mod tests {
 
     #[test]
     fn every_contact_does_something_and_has_its_own_name() {
-        let all = [Left, Right, Up, Down, First, Second, Both];
+        let all = [Left, Right, Up, Down, First, Second, Both, PadPlay];
         for platform in [Platform::Amiga, Platform::Msx] {
             for contact in all {
                 let used = |action| contacts(platform, action).iter().any(|way| way.contains(&contact));
-                assert!(Action::ALL.into_iter().any(used));
+                let there = contact != PadPlay || matches!(platform, Platform::Amiga);
+                assert_eq!(Action::ALL.into_iter().any(used), there);
             }
         }
         let mut labels = all.map(Contact::label).to_vec();

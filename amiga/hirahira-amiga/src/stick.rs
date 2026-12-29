@@ -13,7 +13,7 @@ use crate::controls::Joystick;
 /// What the joystick asks of the cards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
-    /// The two buttons together: the menu, or back to the game from any card.
+    /// The two buttons together, or Play on a CD32 pad: the menu, or back to the game from any card.
     Both,
     /// The first button.
     Confirm,
@@ -55,7 +55,7 @@ impl Stick {
         self.ignored = self.ignored.and(now, true);
         let now = now.and(self.ignored, false);
         let last = core::mem::replace(&mut self.last, now);
-        if both {
+        if both || now.play && !last.play {
             return (now, Some(Act::Both));
         }
         if !open {
@@ -142,6 +142,17 @@ mod tests {
         assert_eq!(stick.read(BLUE, 1, false), (NONE, None));
         assert_eq!(stick.read(NONE, 1, false), (NONE, None));
         assert_eq!(stick.read(BLUE, 1, false), (BLUE, None));
+    }
+
+    #[test]
+    fn play_opens_the_menu_and_goes_back_once_each_time() {
+        let mut stick = Stick::default();
+        let play = Joystick { play: true, ..NONE };
+        assert_eq!(acts(&mut stick, false, &[NONE, play]), [Act::Both]);
+        assert_eq!(acts(&mut stick, true, &[play, play, NONE]), [], "still down from the game");
+        assert_eq!(acts(&mut stick, true, &[play]), [Act::Both]);
+        assert_eq!(acts(&mut stick, false, &[play, play, NONE, play]), [Act::Both]);
+        assert_eq!(Controls::default().buttons(play), Buttons::NONE);
     }
 
     #[test]
