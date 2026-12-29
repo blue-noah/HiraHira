@@ -53,6 +53,9 @@ use crate::touch::{self, TouchScreen};
 /// The music volume while paused: it can be heard, distant, with no sudden silence.
 const PAUSED_VOLUME: f32 = 0.25;
 
+/// How many times the drawing starts again on a new GPU before the game gives up.
+const MOST_LOSSES: u8 = 3;
+
 /// What reaches the event loop when it is ready.
 pub(crate) enum Ready {
     /// The drawing is ready, or cannot be done. In a box, because it is much larger than a
@@ -118,6 +121,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         proxy: event_loop.create_proxy(),
         last: None,
         focused: true,
+        hidden: false,
+        losses: 0,
         sprites: Vec::new(),
         error: None,
     };
@@ -142,6 +147,7 @@ fn layout(window: &Window) -> Layout {
     Layout::within(size.width, size.height, platform::insets(window))
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "facts that do not depend on one another")]
 pub(crate) struct App {
     session: Session,
     seed: u32,
@@ -180,6 +186,10 @@ pub(crate) struct App {
     proxy: EventLoopProxy<Ready>,
     last: Option<Instant>,
     focused: bool,
+    /// Nobody sees the window, covered or minimised: no more frames are asked for.
+    hidden: bool,
+    /// How many times the GPU has gone away.
+    losses: u8,
     /// The sprites of the last frame drawn: the next scene is drawn in their room.
     sprites: Vec<Sprite>,
     pub(crate) error: Option<Box<dyn std::error::Error>>,
@@ -324,6 +334,42 @@ impl App {
                     speaker.cue(Cue::Gust);
                 }
             }
+        }
+    }
+
+    /// The window is hidden, or seen again.
+    fn occluded(&mut self, occluded: bool) {
+        // Elsewhere the system itself asks for no frames then.
+        self.hidden = occluded && cfg!(target_os = "macos");
+        if occluded {
+            self.set_paused(true);
+            self.save_draft();
+        } else if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    /// The game may not come back from the background: the points of a season whose initials are being
+    /// typed are saved with the letters as they are, and the player finds the scroll as it was.
+    fn save_draft(&mut self) {
+        if let Some(tables) = self.scores.draft() {
+            self.store.save_scores(&tables);
+        }
+    }
+
+    /// The GPU has gone: a new drawing is prepared on the one there is now, with its paintings, and
+    /// the game waits paused. If the GPUs keep going, the game stops and says why.
+    fn draw_again(&mut self, event_loop: &ActiveEventLoop) {
+        self.renderer = None;
+        self.losses += 1;
+        if self.losses > MOST_LOSSES {
+            return self.fail(event_loop, "the GPU keeps going away".into());
+        }
+        platform::report(&*Box::<dyn std::error::Error>::from("the GPU went away: drawing again"));
+        self.set_paused(true);
+        if let Some(window) = &self.window {
+            self.requested = vec![self.menu.settings().arena];
+            platform::prepare_renderer(window.clone(), &self.proxy, self.session.season());
         }
     }
 
@@ -715,10 +761,10 @@ impl App {
                 self.touch.release();
             }
             // The gestures press for one tick at a time: they are asked for on every tick (ADR 0019).
-            let (keyboard, touch) = (self.keyboard.buttons(), &mut self.touch);
+            let (keyboard, touch) = (&mut self.keyboard, &mut self.touch);
             let playing = !self.session.is_paused();
             let season = self.session.season();
-            self.session.advance_with(elapsed, || keyboard.with(touch.tick()));
+            self.session.advance_with(elapsed, || keyboard.tick().with(touch.tick()));
             if self.session.season() != season {
                 telemetry::mark("season", &[("name", &self.session.season().set().backdrop.file)]);
             }
@@ -772,14 +818,22 @@ impl App {
             renderer.render(&scene, pond.as_ref(), scrolls, elapsed);
             self.sprites = scene.sprites;
             self.pace.picture();
-            window.request_redraw();
+            // A window nobody sees has no screen to wait for: its frames would follow one another
+            // without a rest.
+            if !self.hidden {
+                window.request_redraw();
+            }
         }
     }
 }
 
 impl ApplicationHandler<Ready> for App {
     /// However the app closes, the game in progress has ended (ADR 0034).
+    /// The points of a season whose initials were being typed stay (ADR 0027).
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        if self.scores.write_now() {
+            self.save_scores();
+        }
         self.report_play(true);
     }
 
@@ -805,6 +859,7 @@ impl ApplicationHandler<Ready> for App {
     /// A phone takes the screen away when the player goes to another app: the game waits paused.
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.set_paused(true);
+        self.save_draft();
     }
 
     /// iOS forgets a picture asked for while it draws the one before: there the next is asked for once
@@ -828,7 +883,8 @@ impl ApplicationHandler<Ready> for App {
                 }
                 self.renderer = Some(*renderer);
                 // The installed app's shortcut opens straight on today's garden (ADR 0052).
-                if platform::opens_on_today()
+                if self.losses == 0
+                    && platform::opens_on_today()
                     && let Some(choice) = self.title.go(Choice::Today)
                 {
                     self.chosen(choice);
@@ -864,7 +920,8 @@ impl ApplicationHandler<Ready> for App {
                 self.touch.forget();
             }
             // When the page goes to the background, or the window is hidden, the game stops.
-            WindowEvent::Occluded(true) => self.set_paused(true),
+            WindowEvent::Occluded(occluded) => self.occluded(occluded),
+            WindowEvent::ModifiersChanged(modifiers) => self.keyboard.modified(modifiers.state()),
             WindowEvent::Touch(touch) => self.touch(event_loop, &touch),
             WindowEvent::CursorMoved { position, .. } => self.cursor_moved(position),
             WindowEvent::CursorLeft { .. } => self.cursor = None,
@@ -877,6 +934,9 @@ impl ApplicationHandler<Ready> for App {
                     return;
                 }
                 let pressed = event.state.is_pressed();
+                if pressed && self.keyboard.is_shortcut() {
+                    return;
+                }
                 self.resume_by = Resume::Key(keyboard::label(Action::Pause));
                 if pressed {
                     self.start_audio();
@@ -927,7 +987,12 @@ impl ApplicationHandler<Ready> for App {
                     self.keyboard.set(key, pressed);
                 }
             }
-            WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::RedrawRequested => {
+                if self.renderer.as_ref().is_some_and(Renderer::is_lost) {
+                    self.draw_again(event_loop);
+                }
+                self.frame();
+            }
             _ => {}
         }
     }

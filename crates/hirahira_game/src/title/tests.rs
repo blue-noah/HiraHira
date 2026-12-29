@@ -236,6 +236,14 @@ fn the_koi_do_not_depend_on_the_frame_rate() {
 }
 
 #[test]
+fn days_away_do_not_come_back_all_at_once() {
+    let (mut away, mut short) = (Title::new(Stage::WIDE), Title::new(Stage::WIDE));
+    away.advance(Duration::from_hours(24 * 30));
+    short.advance(MAX_LAG);
+    assert_eq!(away, short, "a month hidden is a second of the pond");
+}
+
+#[test]
 fn small_petals_fall_with_a_splash_of_rings_onto_free_water_and_drift() {
     let mut title = Title::new(Stage::WIDE);
     let mut splashes = 0;
