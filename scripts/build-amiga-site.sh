@@ -9,8 +9,8 @@
 # The disks come from `make -C amiga adf`; the Copperline checkout is the tagged release the CI
 # pins, whose tools/publish-web builds the emulator for wasm32-unknown-unknown with wasm-bindgen
 # and, if it is installed, wasm-opt. It needs Zola and Python 3.11 or later ($PYTHON, python3 by
-# default). With COPPERLINE_BUILT=1 the emulator already built in the checkout's
-# crates/copperline-web/pkg is packed as it is: CI keeps it for the pinned commit.
+# default). With COPPERLINE_BUILT=1 the emulator already in the checkout's
+# crates/copperline-web/pkg is packed as it is: CI puts there the official web build of the release.
 set -euo pipefail
 
 root=${0:A:h:h}

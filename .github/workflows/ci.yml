@@ -400,9 +400,8 @@ jobs:
       # The emulator of the player: the release the amiga job installs, and the commit of its tag.
       COPPERLINE: "1.4.0"
       COPPERLINE_COMMIT: 730b0d0b3293a80870d5fd07b849055ee673960a
-      # What builds it for the web: with the commit, the key of its cache.
-      WASM_BINDGEN: "0.2.130"
-      BINARYEN: version_134.a
+      # The commit of Copperline's website that holds the web build of that release.
+      COPPERLINE_WEB_COMMIT: 62b02cde7e428c203549f782f139a78422395089
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -460,40 +459,28 @@ jobs:
         run: |
           git clone -q --depth 1 --branch "v$COPPERLINE" https://github.com/CopperlineHQ/Copperline.git "$RUNNER_TEMP/copperline"
           test "$(git -C "$RUNNER_TEMP/copperline" rev-parse HEAD)" = "$COPPERLINE_COMMIT"
-      - name: Copperline for the web, from the cache
-        # The finished emulator, after wasm-bindgen and wasm-opt. The target folder would not do:
-        # the checkout is new every time, and cargo would build Copperline again.
-        id: emulator
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/copperline/crates/copperline-web/pkg
-          key: copperline-pkg-${{ env.COPPERLINE_COMMIT }}-1.97.1-${{ env.WASM_BINDGEN }}-${{ env.BINARYEN }}
-      - name: Install wasm-bindgen
-        if: steps.emulator.outputs.cache-hit != 'true'
-        # The version Copperline pins in crates/copperline-web/Cargo.toml.
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
-        with:
-          tool: wasm-bindgen@${{ env.WASM_BINDGEN }}
-      - name: Install wasm-opt
-        if: steps.emulator.outputs.cache-hit != 'true'
+      - name: Copperline for the web
+        # The official build of the release, which Copperline's CI makes from the tag and publishes
+        # on its website: verified, like the AppImage. A new release changes the two commits and
+        # these checksums.
         env:
-          SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+          GLUE_SHA256: 662646416b50462ef2eea5dc9d15a997d6814d0daa30edc6819a410396af5548
+          WASM_SHA256: 922b99f6efc73c5a6e6e960c1e4cb0e0d9eb79aa3b6783b6ebc0c6b4feb67ddb
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/binaryen.tar.gz" \
-            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+          pkg=$RUNNER_TEMP/copperline/crates/copperline-web/pkg
+          mkdir -p "$pkg"
+          for file in copperline_web.js copperline_web_bg.wasm; do
+            curl -sSfL --retry 3 -o "$pkg/$file" \
+              "https://raw.githubusercontent.com/CopperlineHQ/copperline.github.io/$COPPERLINE_WEB_COMMIT/try/pkg/$file"
+          done
+          echo "$GLUE_SHA256  $pkg/copperline_web.js" | sha256sum --check
+          echo "$WASM_SHA256  $pkg/copperline_web_bg.wasm" | sha256sum --check
       - name: Install Zola
         uses: ./.github/actions/zola
       - name: The site, with the disks and the player
         env:
-          # Copperline has no toolchain file: it builds with ours, which has the wasm target.
-          RUSTUP_TOOLCHAIN: "1.97.1"
-          COPPERLINE_BUILT: ${{ steps.emulator.outputs.cache-hit == 'true' && '1' || '' }}
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
-          scripts/build-amiga-site.sh amiga/build "$RUNNER_TEMP/copperline"
+          COPPERLINE_BUILT: "1"
+        run: scripts/build-amiga-site.sh amiga/build "$RUNNER_TEMP/copperline"
       - name: Check the player
         # Copperline's own check of a packed page, with Node alone: Start boots the machine, and
         # after 45 emulated seconds the picture must have colours. The loader, Hana-fubuki (ADR
