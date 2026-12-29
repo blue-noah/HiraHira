@@ -358,6 +358,16 @@ impl Petals {
         (0, true)
     }
 
+    /// None in flight any more, and the channel's colours are nobody's: at the season change, with the
+    /// screen dark, because the same kind has other colours in the new season.
+    pub fn clear(&mut self) {
+        self.items = [None; MAX];
+        self.live = 0;
+        self.kinds = [None; CHANNELS.len()];
+        self.gilding = 0;
+        self.sparkle = None;
+    }
+
     /// The petals in flight, which have the colours `tones`, start turning to gold: from here they are the rare
     /// blossom's. Without any in flight the gold is there at once.
     pub fn gild(&mut self, tones: [Rgb; 3]) {
@@ -655,6 +665,23 @@ mod tests {
             petals.spawn(0, centre());
         }
         assert_eq!(petals.items.iter().flatten().count(), MAX);
+    }
+
+    #[test]
+    fn a_new_season_leaves_no_petal_and_its_first_ones_take_their_colours() {
+        let mut petals = Petals::NEW;
+        petals.claim(Kind::Blossom(2));
+        petals.spawn(0, centre());
+        petals.sparkle(centre());
+        petals.gild(AIR[0]);
+        petals.clear();
+        assert!(petals.is_empty() && petals.gilt().is_none());
+        // The same kind, the rare one too, and what crosses the air.
+        assert_eq!(petals.claim(Kind::Rare), (0, true));
+        petals.clear();
+        assert!(petals.cross(2, false));
+        petals.clear();
+        assert!(petals.cross(2, false));
     }
 
     #[test]
