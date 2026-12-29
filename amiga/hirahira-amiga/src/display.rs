@@ -682,12 +682,15 @@ impl Display {
 
     /// The sprite writes of this field, right after the vertical blank: for each channel the whole
     /// chain, prepared in `chains`, or only its control words, or nothing; then the pointers of the
-    /// channels that change chain, in `program` and in both lists. True if it finished after the
-    /// dummy row: then the sprites arrive one field later.
+    /// channels that change chain, in `program` and in both lists. True if it finished late, and then
+    /// the sprites arrive one field later: the copper reads the pointers and the control words, those
+    /// of the images read where they are too, at the first row of the screen, while a chain that stays
+    /// where it is only has to be there at the dummy row.
     pub fn commit(&mut self, writes: &[Write; CHANNELS], chains: &Chains, program: &mut Program) -> bool {
         let Some(sprites) = &mut self.sprites else {
             return false;
         };
+        let mut aimed = false;
         for (index, (write, chain)) in writes.iter().zip(chains).enumerate() {
             let Some(target) = write.target() else {
                 continue;
@@ -713,6 +716,7 @@ impl Display {
             };
             if sprites.aimed[index] != aim {
                 sprites.aimed[index] = aim;
+                aimed = true;
                 for (at, value) in program.place(index, aim.0, aim.1).into_iter().flatten() {
                     for list in 0..2 {
                         let list = sprites.list(list);
@@ -723,8 +727,8 @@ impl Display {
             }
         }
         let beam = beam_line();
-        let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
-        (dummy..300).contains(&beam)
+        let read = if aimed { 0 } else { u32::try_from(DUMMY_LINE).unwrap_or(0) };
+        (u32::from(sprites.origin.v) + read..300).contains(&beam)
     }
 
     /// Writes chain `chain` of channel `index` into its variant `variant` before the vertical
@@ -746,15 +750,15 @@ impl Display {
         core::mem::take(&mut self.copies)
     }
 
-    /// The lines the beam has left before the dummy row of the sprites, after which the chains no
-    /// longer arrive in this field: none if it has passed it, or without sprites.
+    /// The lines the beam has left before the copper points the sprite channels, at the first row of
+    /// the screen, after which the pair no longer arrives in this field: none if it has passed it, or
+    /// without sprites.
     #[must_use]
     pub fn lines_to_sprites(&self) -> u32 {
         let Some(sprites) = &self.sprites else {
             return 0;
         };
-        let dummy = u32::from(sprites.origin.v) + u32::try_from(DUMMY_LINE).unwrap_or(0);
-        dummy.saturating_sub(beam_line())
+        u32::from(sprites.origin.v).saturating_sub(beam_line())
     }
 
     /// True if the beam has passed screen row `line`, or is already in the vertical blank.
@@ -766,6 +770,15 @@ impl Display {
         let top = u32::from(sprites.origin.v);
         let beam = beam_line();
         beam > top + u32::from(line) || beam < top
+    }
+
+    /// True if the beam has reached screen row `line` in this field.
+    #[must_use]
+    pub fn beam_from(&self, line: u16) -> bool {
+        let Some(sprites) = &self.sprites else {
+            return true;
+        };
+        (u32::from(sprites.origin.v) + u32::from(line)..300).contains(&beam_line())
     }
 
     /// Writes the blocks of the pair's banks `plan`, placed by `program` as `placed` says, for both
