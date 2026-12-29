@@ -367,7 +367,7 @@ mod tests {
             assert!(game.contains(&format!("\"{}\": {{", key(platform))));
         }
         assert!(game.contains("\"rotate_clockwise\": [["));
-        assert!(game.contains("\"open_menu\": [[\"Both buttons together\"]]"));
+        assert!(game.contains("\"open_menu\": [[\"Both buttons together\"], [\"Play on a CD32 pad\"]]"));
     }
 
     #[test]
