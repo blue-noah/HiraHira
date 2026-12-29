@@ -183,6 +183,9 @@ const PAPER_CRACKLES: f32 = 260.0;
 const CICADA_HIGH: f32 = 7_000.0;
 const CICADA_LOW: f32 = 2_500.0;
 
+/// The most partials of a timbre: the fūrin's and the sleigh bell's.
+const MOST_PARTIALS: usize = 4;
+
 /// A sound to play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -203,6 +206,8 @@ pub(crate) struct Voice {
     /// Seconds since the start of the note (negative while waiting).
     time: f32,
     phase: f32,
+    /// The phases of the partials that are no whole multiple of the note: each one turns by itself.
+    overtones: [f32; MOST_PARTIALS],
     noise: Random,
     filtered: f32,
     low: f32,
@@ -233,6 +238,7 @@ impl Voice {
             note,
             time: -note.delay,
             phase: 0.0,
+            overtones: [0.0; MOST_PARTIALS],
             noise: Random::new(seed | 1),
             filtered: 0.0,
             low: 0.0,
@@ -342,10 +348,22 @@ impl Voice {
     }
 
     /// A sum of sine waves at multiples (even non-integer ones) of the frequency: the partials of the
-    /// voice's own timbre.
+    /// voice's own timbre. A whole multiple follows the phase of the note; any other has its own,
+    /// because where the note's turn starts again it is halfway through one of its own.
     fn partials(&mut self, step: f32, frequency: f32, partials: &[(f32, f32)]) -> f32 {
-        self.phase = (self.phase + frequency * step).fract();
-        partials.iter().map(|(ratio, weight)| weight * sine(self.phase * ratio)).sum::<f32>() / self.weights
+        let turn = frequency * step;
+        self.phase = (self.phase + turn).fract();
+        let mut sum = 0.0;
+        for ((ratio, weight), own) in partials.iter().zip(&mut self.overtones) {
+            let phase = if ratio.fract() == 0.0 {
+                self.phase * ratio
+            } else {
+                *own = (*own + turn * ratio).fract();
+                *own
+            };
+            sum += weight * sine(phase);
+        }
+        sum / self.weights
     }
 
     /// White noise, between -1 and 1.
@@ -544,6 +562,58 @@ pub(crate) mod tests {
             assert!(energy > 1e-6, "{timbre:?}");
             assert!(samples < 20_000, "{timbre:?}: {samples}");
         }
+    }
+
+    /// How strong the tone at `frequency` hertz is in a second of `samples`, from 0 to 1.
+    fn strength(samples: &[f32], frequency: f64) -> f64 {
+        let (mut real, mut imaginary) = (0.0, 0.0);
+        for (at, sample) in (0_u32..).zip(samples) {
+            let turn = core::f64::consts::TAU * frequency * f64::from(at) / f64::from(RATE);
+            real += f64::from(*sample) * turn.cos();
+            imaginary += f64::from(*sample) * turn.sin();
+        }
+        2.0 * real.hypot(imaginary) / f64::from(RATE)
+    }
+
+    /// A second of a tone of `timbre` at `frequency` hertz, at its full volume in the middle.
+    fn second(timbre: Timbre, frequency: f32) -> Vec<f32> {
+        let envelope = Envelope { attack: 0.0, hold: 10.0, decay: 1.0 };
+        let mut voice = Voice::new(Note { frequency, volume: 1.0, envelope, ..note(timbre) }, 1);
+        (0..48_000).map(|_| voice.next(1.0 / RATE).0 * core::f32::consts::SQRT_2).collect()
+    }
+
+    #[test]
+    fn every_partial_sounds_at_its_own_pitch() {
+        for timbre in [Timbre::Pluck, Timbre::Bell, Timbre::Celesta, Timbre::Glass, Timbre::Wood] {
+            // Given a second of a tone at 500 Hz
+            let samples = second(timbre, 500.0);
+            let partials = timbre.partials();
+            assert!(partials.len() <= MOST_PARTIALS, "{timbre:?}");
+            let weights: f32 = partials.iter().map(|(_, weight)| weight).sum();
+            // Then each partial is heard at its ratio, as strong as its weight
+            for (ratio, weight) in partials {
+                let heard = strength(&samples, 500.0 * f64::from(*ratio));
+                let expected = f64::from(weight / weights);
+                assert!((heard - expected).abs() < 0.01, "{timbre:?} {ratio}: {heard}, not {expected}");
+            }
+            // And nothing is heard at the multiples of the note where no partial is
+            for multiple in 2..12_u8 {
+                if partials.iter().all(|(ratio, _)| (ratio - f32::from(multiple)).abs() > 0.05) {
+                    let heard = strength(&samples, 500.0 * f64::from(multiple));
+                    assert!(heard < 0.005, "{timbre:?} {multiple}: {heard}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_glass_beats() {
+        // Given a second of the fūrin at 500 Hz, whose first two partials are 3 Hz apart
+        let samples = second(Timbre::Glass, 500.0);
+        // Then its fundamental swells and all but falls silent three times
+        let tones: Vec<f64> = samples.chunks(480).map(|chunk| strength(chunk, 500.0) * 100.0).collect();
+        let quiet = tones.windows(2).filter(|pair| pair[0] >= 0.1 && pair[1] < 0.1).count();
+        assert_eq!(quiet, 3, "{tones:?}");
     }
 
     #[test]
