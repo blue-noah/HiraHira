@@ -893,6 +893,7 @@ pub const SWITCH_SLACK: i16 = 1;
 pub const SWITCH_LATE: i16 = 4;
 /// The grid of the copper's points: a wait every 2 colour clocks, 8 hires pixels.
 pub const GRID: i16 = 8;
+const _: () = assert!(GRID.count_ones() == 1);
 
 /// The colour clock of a wait that switches bank from hires screen pixel `x`, on the grid: a colour
 /// clock is 4 pixels wide, and the new bank shows from pixel `4 * at - SWITCH_ORIGIN`
@@ -916,12 +917,19 @@ pub fn switch_point(left: i16, right: i16) -> Option<i16> {
 
 /// The point of the grid between `low` and `high`, included, that is nearest to the middle.
 fn halfway(low: i16, high: i16) -> Option<i16> {
-    let middle = (low + high).div_euclid(2);
-    let below = middle.div_euclid(GRID) * GRID;
-    [below, below + GRID]
-        .into_iter()
-        .filter(|point| (low..=high).contains(point))
-        .min_by_key(|point| (point - middle).abs())
+    // In every row with two flowers, on every field: worked out by hand, without a list of candidates.
+    let middle = (low + high) >> 1;
+    let below = middle & !(GRID - 1);
+    let above = below + GRID;
+    let near = middle - below <= GRID / 2;
+    let fits = |point: i16| low <= point && point <= high;
+    if fits(below) && (near || !fits(above)) {
+        Some(below)
+    } else if fits(above) {
+        Some(above)
+    } else {
+        None
+    }
 }
 
 /// The pair's banks along field `parity` (0 the even rows of the screen): each flower takes its
@@ -1034,6 +1042,7 @@ pub fn plan_into(flowers: [Option<Shape>; 2], parity: u8, plan: &mut Plan) {
 
 /// Field row `line` in the plan: the bank at the start of the row, if it changes, and that of the
 /// right flower in the middle of the row, if it is different.
+#[inline]
 fn plan_line(lanes: &[Lane; 2], line: i16, plan: &mut Plan, current: &mut Option<u16>) {
     let [one, other] = lanes;
     let (start, split) = match (one.span(line), other.span(line)) {
@@ -1105,6 +1114,17 @@ mod tests {
             let x = shape.corner.0;
             (x + i16::from(first), x + i16::from(last) + i16::from(shape.half))
         })
+    }
+
+    #[test]
+    fn the_point_is_the_one_of_the_grid_nearest_to_the_middle() {
+        for low in -40..60_i16 {
+            for high in low - 3..low + 40 {
+                let middle = (low + high).div_euclid(2);
+                let nearest = (low..=high).filter(|x| x % GRID == 0).min_by_key(|x| (x - middle).abs());
+                assert_eq!(halfway(low, high), nearest, "{low} {high}");
+            }
+        }
     }
 
     /// The plan as [`plan_into`] made it before the cache round: the reference.

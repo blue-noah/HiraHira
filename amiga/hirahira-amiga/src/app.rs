@@ -960,8 +960,6 @@ struct Merges {
     /// The lines without a point, in all.
     blind: u32,
     /// Fields in which, by the timing count, the copper is late for at least one switch, and the switches.
-    late_fields: u32,
-    late: u32,
     /// The switches in the blocks, in all and at most in one field.
     blocks: u32,
     most: u32,
@@ -3056,10 +3054,7 @@ impl World {
             b"pair banks: lines without a point %ld, fields merged %ld, merged not ready %ld (pairs %ld)\n\0",
             &[merges.blind, merges.merged, merges.early, merges.pairs],
         );
-        debug::print(
-            b"pair banks: fields late %ld, changes late %ld; block changes %ld, most %ld\n\0",
-            &[merges.late_fields, merges.late, merges.blocks, merges.most],
-        );
+        debug::print(b"pair banks: block changes %ld, most %ld\n\0", &[merges.blocks, merges.most]);
         Some(if !reference || fingerprint == REFERENCE_FINGERPRINT { RETURN_OK } else { RETURN_ERROR })
     }
 
@@ -3613,9 +3608,6 @@ impl World {
         pending.bottom = canvas.written.lines.1;
         let merges = &mut self.merges;
         let placed = &canvas.placed;
-        let late = u32::from(placed.late);
-        merges.late += late;
-        merges.late_fields += u32::from(late > 0);
         let blocks = placed.blocks.iter().map(|(from, to)| u32::from(to.saturating_sub(*from))).sum();
         merges.blocks += blocks;
         merges.most = merges.most.max(blocks);

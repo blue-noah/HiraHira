@@ -93,6 +93,14 @@ Two runs of the same program differed by 17 fields in the calm, so the reference
 
 It is 1.5 % of the fields more in the reference game and 2.4 % in the garden. No pair is late. On the 68030 both games skip nothing in play, and 80 and 4 fields in the season changes. The fingerprints are the same, `8007f19c` and, for the garden, `c26d1659`. The game takes 5 KB more of disk 1, where 10 blocks stay free, and 9.3 KB more of Chip RAM.
 
+**Winning time back**, 29 December 2026 (issue #244), stock A1200, reference game. Without the bending, the air and the water the game would skip 152 fields fewer in play: none of the three is worth taking away. In the calm loops that ran past the field the dearest part was the pair's sprites, 9 ms, of which 3.2 to put its bank changes into the copper lists and 1.8 to work them out. Now the blocks of the two lists are worked out once, the count of the copper's time is left to the tests, and the point between two flowers is found without a list of candidates.
+
+| Skipped fields | Calm | Bloom | Petals | Season change |
+| --- | --- | --- | --- | --- |
+| Before → after | 380 → 307 | 311 → 307 | 243 → 214 | 860 → 822 |
+
+Keeping the changes of two fields before, moved down with the pair, was tried and left out: the flowers sway, so they are seldom the same, and it gained nothing.
+
 ## Consequences
 
 - The garden is no longer still: the light comes and goes over the painting, slowly, like a cloud passing over the sun, a little warmer in summer and in autumn, a little cooler in winter. The flowers, the field, the kakejiku, the ema and the service ema's tablet (ADR 0035, colours 0–2 and 23) do not change: only the painting's colours 32–63 breathe. At ±3 % the effect is meant to be felt more than seen; side by side with a still frame it shows, in an amplified capture it is plain.

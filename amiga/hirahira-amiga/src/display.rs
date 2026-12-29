@@ -784,40 +784,47 @@ impl Display {
         };
         let top = sprites.origin.v;
         let changes = plan.changes();
-        for (list, lows) in lows.iter_mut().enumerate() {
+        // The two lists' blocks have the same words but for where they return: each word is worked out
+        // once, and written into both.
+        let words: [*mut u16; 2] = [sprites.jump_words(0), sprites.jump_words(1)];
+        let blocks: [*mut u16; 2] = core::array::from_fn(|list| {
             let area = 1 - sprites.jumps.area[list];
-            let words = sprites.jump_words(list);
-            let block = words.wrapping_add(RETURN_WORDS * copper::ENTRIES + area * AREA_WORDS);
-            let mut at = 0;
-            for (entry, (&(from, to), low)) in placed.blocks.iter().zip(lows.iter_mut()).enumerate() {
-                let mine = changes.get(usize::from(from)..usize::from(to)).unwrap_or(&[]);
-                let target = if mine.is_empty() || at + 4 * mine.len() + RETURN_WORDS > AREA_WORDS {
-                    words.wrapping_add(entry * RETURN_WORDS)
-                } else {
-                    let start = block.wrapping_add(at);
-                    for change in mine {
-                        let instruction = [
-                            copper::wait_word(top, change.line, change.at),
-                            WAIT,
-                            registers::BPLCON4,
-                            change.value,
-                        ];
-                        for (offset, word) in instruction.into_iter().enumerate() {
-                            // SAFETY: inside the area, AREA_WORDS words long, which the copper does not read.
-                            unsafe { block.add(at + offset).write_volatile(word) };
+            words[list].wrapping_add(RETURN_WORDS * copper::ENTRIES + area * AREA_WORDS)
+        });
+        let mut at = 0;
+        for (entry, &(from, to)) in placed.blocks.iter().enumerate() {
+            let mine = changes.get(usize::from(from)..usize::from(to)).unwrap_or(&[]);
+            let targets = if mine.is_empty() || at + 4 * mine.len() + RETURN_WORDS > AREA_WORDS {
+                words.map(|words| words.wrapping_add(entry * RETURN_WORDS))
+            } else {
+                let start = at;
+                for change in mine {
+                    let wait =
+                        u32::from(copper::wait_word(top, change.line, change.at)) << 16 | u32::from(WAIT);
+                    let bank = u32::from(registers::BPLCON4) << 16 | u32::from(change.value);
+                    for block in blocks {
+                        // SAFETY: inside the area, AREA_WORDS words long, which the copper does not read; a
+                        // long is aligned to a word on this processor.
+                        unsafe {
+                            let to = block.add(at).cast::<u32>();
+                            to.write_volatile(wait);
+                            to.add(1).write_volatile(bank);
                         }
-                        at += 4;
                     }
-                    let back = program.resume(top, entry);
-                    let address = sprites.list(list) as u32 + 2 * u32::try_from(back).unwrap_or(0);
+                    at += 4;
+                }
+                let back = 2 * u32::try_from(program.resume(top, entry)).unwrap_or(0);
+                for (list, block) in blocks.iter().enumerate() {
                     // SAFETY: as above, the return after the changes.
-                    unsafe { write_return(block.add(at), address) };
-                    at += RETURN_WORDS;
-                    start
-                };
+                    unsafe { write_return(block.add(at), sprites.list(list) as u32 + back) };
+                }
+                at += RETURN_WORDS;
+                blocks.map(|block| block.wrapping_add(start))
+            };
+            for (lows, target) in lows.iter_mut().zip(targets) {
                 #[allow(clippy::cast_possible_truncation, reason = "the low half of the address")]
                 {
-                    *low = target as u32 as u16;
+                    lows[entry] = target as u32 as u16;
                 }
             }
         }
