@@ -120,6 +120,9 @@ pub const CLOCKS_PER_INSTRUCTION: i32 = 8;
 pub const JUMP_CLOCKS: i32 = 8;
 /// The colour clocks of a PAL line.
 pub const LINE_CLOCKS: i32 = 227;
+/// Whether [`Program::pair`] counts the copper's time. The tests do, on every pair in every place; on
+/// the Amiga the count found no change late in any game, and cost time in every field with two flowers.
+const TIMED: bool = cfg!(not(target_arch = "m68k"));
 /// From where a `MOVE` of `BPLCON4` after a wait at colour clock `at` of the line shows: from hires
 /// screen pixel `4 * at - SWITCH_ORIGIN`. The `MOVE` writes 4 colour clocks after the wait, and the
 /// new bank arrives 2 colour clocks after the pixel of that moment: measured in Copperline with the
@@ -791,8 +794,8 @@ impl Program {
     /// the `MOVE`s at the start of the rows of [`SPLITS`] and in the fixed slots of the reloads,
     /// only in the entries with rows of the pair. To `emit` the words of the real list that change,
     /// position and value, to write into both lists. The other changes go into the entries'
-    /// blocks, which the game writes: [`Placed`] says which, and how many changes arrive late by
-    /// the timing count.
+    /// blocks, which the game writes: [`Placed`] says which, and, where it is counted ([`TIMED`]),
+    /// how many changes arrive late by the timing count.
     pub fn pair(&mut self, top: u16, plan: &Plan, mut emit: impl FnMut(usize, u16)) -> Placed {
         let changes = plan.changes();
         let mut placed = Placed { blocks: [(0, 0); ENTRIES], late: 0 };
@@ -821,21 +824,28 @@ impl Program {
         let mut late = 0_u16;
         // The `MOVE` of a change at time `clock`: late if it changes the pixel after its limit.
         let mut check = |clock: i32, change: &Change| {
+            if !TIMED {
+                return;
+            }
             let pixel = 4 * (clock - i32::from(change.line) * LINE_CLOCKS) - SWITCH_ORIGIN;
             if pixel > i32::from(change.limit) {
                 late += 1;
             }
         };
         let wait = |clock: i32, line: u16, at: u8| {
-            (clock + CLOCKS_PER_INSTRUCTION).max(i32::from(line) * LINE_CLOCKS + i32::from(at))
+            if TIMED {
+                (clock + CLOCKS_PER_INSTRUCTION).max(i32::from(line) * LINE_CLOCKS + i32::from(at))
+            } else {
+                0
+            }
         };
         for index in 0..ENTRIES {
-            let entry = self.entries[index];
             let end = SPLITS.get(index + 1).copied().unwrap_or(u16::MAX);
-            let line = entry.line;
+            let line = self.entries[index].line;
             if end <= from || line > to {
                 continue;
             }
+            let entry = self.entries[index];
             // The row's wait and the start of the row.
             clock = wait(clock, line, 0);
             let mut take = |line: u16, split: bool| -> Option<Change> {
