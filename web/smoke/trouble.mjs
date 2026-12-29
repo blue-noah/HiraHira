@@ -59,7 +59,7 @@ try {
 
   let from = lines.length;
   await page.keyboard.press('Enter');
-  expect(await said('play', from), 'the game begins');
+  expect(await said('play', from) && await said('pause on=false', from), 'the game begins');
   from = lines.length;
   await page.evaluate(() => devices.at(-1).destroy());
   await page.waitForFunction(() => devices.length === 2, null, { timeout: 20_000 }).catch(() => {});
