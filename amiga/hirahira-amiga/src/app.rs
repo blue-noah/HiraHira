@@ -110,12 +110,13 @@ struct PairWrite {
     ready: bool,
     /// Whether the chains arrived late: the banks wait for the beam to pass the pair.
     held: Option<Held>,
-    /// The last line of the banks in the lists.
-    bottom: u16,
+    /// The first and the last line of the banks in the lists.
+    lines: (u16, u16),
 }
 
-/// The banks of chains that arrived late, seen only from the next field: they wait in this one for
-/// the beam to pass the last line of the pair, old and new.
+/// The banks of chains that arrived late, seen only from the next field, or that were ready only once
+/// the beam had reached the pair: they wait in this field for the beam to pass the last line of the
+/// pair, old and new.
 #[derive(Clone, Copy)]
 struct Held {
     /// The parity of the chains' field.
@@ -802,7 +803,7 @@ impl Canvas {
                 lows: [[0; copper::ENTRIES]; 2],
                 ready: false,
                 held: None,
-                bottom: 0,
+                lines: (1, 0),
             });
             core::ptr::addr_of_mut!((*memory).placed)
                 .write(copper::Placed { blocks: [(0, 0); copper::ENTRIES], late: 0 });
@@ -2253,7 +2254,10 @@ impl World {
                 );
             }
             swaying.unpacked += 1;
+            // At most a field: one wrong reading of the clock would leave a cost that never fits again,
+            // and no other frame would be unpacked to correct it.
             let cost = self.timer.map_or(0, |timer| timer.read_e_clock().0).wrapping_sub(start);
+            let cost = cost.min(frequency / 50);
             swaying.cost = (swaying.cost.saturating_mul(7).saturating_add(cost) / 8).max(1);
         }
         swaying.slots.done(slot, angle);
@@ -3123,6 +3127,9 @@ impl World {
                     }
                 }
                 self.breathe();
+                // The petals of the season before end here, with the screen dark, and with them the
+                // colours of their kind.
+                self.petals.clear();
                 // The rare blossom takes the gold of the new season before the fade in.
                 self.rare_light = u8::MAX;
                 self.stamp(b"change: painted at %ld ms\n\0");
@@ -3538,12 +3545,12 @@ impl World {
 
     /// Puts the pair's banks prepared by [`World::prepare_pair`] into the copper program, and their
     /// blocks into the free area of the lists, if they change: after the vertical blank only the
-    /// words of the fixed slots and the jumps are left ([`World::commit_pair`]).
-    fn place_banks(&mut self, display: &mut Display) {
+    /// words of the fixed slots and the jumps are left ([`World::commit_pair`]). True if they changed.
+    fn place_banks(&mut self, display: &mut Display) -> bool {
         let canvas = &mut *self.canvas;
         // The waiting banks have their blocks in the free area: they are not touched.
         if canvas.pending.held.is_some() || canvas.committed && canvas.plan.same(&canvas.written) {
-            return;
+            return false;
         }
         let program = &mut self.colours.program;
         let pending = &mut canvas.pending;
@@ -3552,13 +3559,14 @@ impl World {
         pending.ready = true;
         canvas.written.copy_from(&canvas.plan);
         canvas.committed = true;
+        true
     }
 
     /// Writes the pair's chains, and its banks down the screen in the copper lists, right after
     /// the vertical blank: true if it finished late, and then the banks wait for the beam to pass
     /// the pair ([`World::release_banks`]). Of the banks, only the words of the fixed slots and the
     /// jumps are here: the blocks are already written ([`World::place_banks`]), unless a field was
-    /// skipped.
+    /// skipped: that takes time, and if meanwhile the beam has reached the pair the banks wait too.
     fn commit_pair(&mut self, display: &mut Display) -> bool {
         // The banks put off from the previous field, with its chains, before the new ones.
         if self.canvas.pending.held.is_some() {
@@ -3570,13 +3578,15 @@ impl World {
         let late = display.commit(&canvas.writes, &canvas.chains, &mut self.colours.program);
         canvas.writes[PETALS] = petals;
         // After a skipped field the banks are put in only now, after the chains.
-        self.place_banks(display);
+        let placed = self.place_banks(display);
         let now = self.eclock();
         let canvas = &mut *self.canvas;
         if canvas.pending.ready {
-            if late {
-                // The sprites of this field stay those of before, and so do their banks.
-                let bottom = canvas.pending.bottom.max(canvas.written.lines.1);
+            let (old, new) = (canvas.pending.lines, canvas.written.lines);
+            if late || placed && display.beam_from(copper::first_entry(old).min(copper::first_entry(new))) {
+                // The sprites of this field stay those of before, and so do their banks; or the copper
+                // is already among the banks of before, and has to find them whole.
+                let bottom = old.1.max(new.1);
                 canvas.pending.held = Some(Held { parity: Display::parity(), at: now, bottom });
                 self.release_banks(display);
             } else {
@@ -3609,7 +3619,7 @@ impl World {
         pending.all = false;
         pending.count = 0;
         pending.held = None;
-        pending.bottom = canvas.written.lines.1;
+        pending.lines = canvas.written.lines;
         let merges = &mut self.merges;
         let placed = &canvas.placed;
         let blocks = placed.blocks.iter().map(|(from, to)| u32::from(to.saturating_sub(*from))).sum();

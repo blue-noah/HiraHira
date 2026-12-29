@@ -182,7 +182,7 @@ static mut SOUND: Option<Sound> = None;
 pub fn start(file: &[u8], seed: u32) -> bool {
     let sound = Sound::open(file, seed, sound::THEME);
     let on = sound.is_some();
-    // SAFETY: only the game's task touches it, and the sound is opened once.
+    // SAFETY: only the game's task touches it.
     // Through an address register, as `shared`.
     drop(unsafe { ptr::replace(core::hint::black_box(&raw mut SOUND), sound) });
     on
@@ -232,15 +232,14 @@ impl Sound {
             return None;
         }
         let shared = shared();
-        // SAFETY: the interrupt is not running yet: the game alone touches the state, still as the
-        // executable was loaded but for the ring and the volume: the game opens the sound once,
-        // as it starts.
+        // SAFETY: the interrupt is not running yet: the game alone touches the state, which is as the
+        // executable was loaded or as the game before left it.
         unsafe {
             // The cues of before are gone; the sound off stays, the quarter of the volume does not:
             // a game left from its question or from the pause never took it back.
             (*shared).paused = false;
             (*shared).tail = (*shared).head;
-            (*shared).engine.seed(seed);
+            (*shared).engine.renew(seed);
             (*shared).engine.start(&parsed, record);
             (*shared).bank = bank as u32;
             (*shared).parsed = Bank::parse(bytes);

@@ -137,6 +137,14 @@ pub const BPLCON3_BASE: u16 = 0x0C00 | 0x0080;
 pub const BPLCON4_BANKS: u16 = 0x00EF;
 const _: () = assert!(BPLCON4_BANKS as usize == (SPRITE_FIRST >> 4 << 4) | ((SPRITE_FIRST + 16) >> 4));
 
+/// The first row of the band, so of the pair's entry or of one before it, in which banks for rows
+/// `lines`, first and last, begin: past the screen if there are none.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, reason = "the rows of a band")]
+pub const fn first_entry(lines: (u16, u16)) -> u16 {
+    if lines.0 > lines.1 { u16::MAX } else { lines.0 - lines.0 % (BAND_ROWS / 2) as u16 }
+}
+
 /// `BPLCON4` with even sprites from 224 and odd and attached ones from the bank of flower `kind`.
 #[must_use]
 pub const fn flower_bplcon4(kind: usize) -> u16 {
@@ -1258,6 +1266,13 @@ mod tests {
 
     fn change(line: u16, at: u8, value: u16) -> Change {
         Change { line, at, value, limit: 600 }
+    }
+
+    #[test]
+    fn the_banks_of_the_pair_begin_with_the_band_of_its_first_row() {
+        assert_eq!([(0, 20), (15, 40), (16, 40), (215, 240)].map(first_entry), [0, 0, 16, 208]);
+        // No pair, no banks.
+        assert_eq!(first_entry(Plan::EMPTY.lines), u16::MAX);
     }
 
     #[test]
