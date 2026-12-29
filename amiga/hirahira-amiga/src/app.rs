@@ -3126,6 +3126,9 @@ impl World {
                     }
                 }
                 self.breathe();
+                // The petals of the season before end here, with the screen dark, and with them the
+                // colours of their kind.
+                self.petals.clear();
                 // The rare blossom takes the gold of the new season before the fade in.
                 self.rare_light = u8::MAX;
                 self.stamp(b"change: painted at %ld ms\n\0");
