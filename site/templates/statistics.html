@@ -44,7 +44,7 @@
 {% for field in game.statistics.opening_fields[1:] %}          <li><code>{{ field[0] }}</code>: {{ field[1] | safe }}</li>{% if not loop.last %}
 {% endif %}{% endfor %}
       </ul>
-      <p>Games longer than {{ game.statistics.most_minutes }} minutes count as {{ game.statistics.most_minutes }}. The Amiga and MSX sites send only how long their play pages were open.</p>
+      <p>Games longer than {{ game.statistics.most_minutes }} minutes count as {{ game.statistics.most_minutes }}. The Amiga and MSX sites send only how long their play pages were looked at: one note when you leave the page, and one more with the minutes since then if you come back to it, marked as more of a visit already counted.</p>
       </div>
       <div>
         <h2>What it never says</h2>

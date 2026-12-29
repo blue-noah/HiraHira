@@ -202,21 +202,34 @@ export function watchGames(page, gpuInfo) {
 }
 
 /// The Amiga's and the MSX's pages: the page cannot see the game inside the emulator, so only the time
-/// the page was open is sent, once, when it is hidden or closed.
+/// the page was looked at is sent, when it is hidden or closed. Who comes back to it and stays sends the
+/// minutes since the last note, marked as `more`: with the first note alone counted as a visit, the
+/// minutes add up, and nothing says which visit they are of (issue #243).
 export function watchPage(page, platform, now = () => page.performance.now()) {
   if (refused(page.navigator, page)) return false;
   const where = host(page.navigator, page.screen, null);
-  const start = now();
-  let done = false;
+  let start = now();
+  let unsent = 0;
+  let visited = false;
   const flush = () => {
-    if (done) return;
-    done = true;
-    const minutes = Math.round((now() - start) / 60000);
-    send(page.navigator, page.location, event(platform, { minutes, seasons: 0 }, where));
+    if (start === null) return;
+    unsent += now() - start;
+    start = null;
+    const minutes = Math.round(unsent / 60000);
+    if (visited && minutes === 0) return;
+    unsent -= minutes * 60000;
+    const note = event(platform, { minutes, seasons: 0 }, where);
+    send(page.navigator, page.location, visited ? { ...note, more: true } : note);
+    visited = true;
+  };
+  const back = () => {
+    start ??= now();
   };
   page.document.addEventListener("visibilitychange", () => {
     if (page.document.visibilityState === "hidden") flush();
+    else back();
   });
+  page.addEventListener("pageshow", back);
   page.addEventListener("pagehide", flush);
   return true;
 }

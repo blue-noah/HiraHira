@@ -413,9 +413,9 @@
 </script>
 
 <script type="module">
-  // The emulator has no network: only the time this page was open is sent, once, anonymously, and
+  // The emulator has no network: only how long this page was looked at is sent, anonymously, and
   // nothing with Do Not Track or Global Privacy Control (ADR 0034).
-  import("/stats.js?v=59fc78014b24").then(({ watchPage }) => watchPage(window, "amiga-web")).catch(() => {});
+  import("/stats.js?v=ec7f44a5f263").then(({ watchPage }) => watchPage(window, "amiga-web")).catch(() => {});
 
     // A game is being played from the first click, touch or key in the emulator.
     const frame = document.querySelector(".screen iframe");
