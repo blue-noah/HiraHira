@@ -44,6 +44,9 @@ pub enum Cue {
     Splash(f32),
     /// The game starts: the pond swells while it fades, and the season's music and ambience come in.
     Leave,
+    /// The pond comes back after a game, in this season: the game's music and ambience fade while the
+    /// water rises (ADR 0029).
+    Return(Sound),
     /// A season has entered the table of the high scores: the paper unrolls under a short rising
     /// phrase of the koto (ADR 0027).
     Honour,

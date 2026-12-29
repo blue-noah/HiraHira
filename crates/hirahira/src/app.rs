@@ -477,7 +477,7 @@ impl App {
         self.title = pond(self.title.stage());
         self.set_paused(true);
         if let Some(speaker) = &self.speaker {
-            speaker.restart(self.seed, self.session.season().set().sound, Place::Pond);
+            speaker.cue(Cue::Return(self.session.season().set().sound));
         }
         self.apply_audio();
     }
