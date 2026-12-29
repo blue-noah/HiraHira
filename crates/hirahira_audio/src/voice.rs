@@ -214,6 +214,15 @@ pub(crate) struct Voice {
     gains: (f32, f32),
     weights: f32,
     length: f32,
+    /// How far the two filters of the noise move at every sample, where that never changes: worked
+    /// out at the first sample, since every sample of a voice has the same step.
+    filters: Option<(f32, f32)>,
+}
+
+/// How far a filter that lets through what is below `frequency` hertz moves towards its input in
+/// `step` seconds.
+fn smoothing(frequency: f32, step: f32) -> f32 {
+    1.0 - (-TAU * frequency * step).exp()
 }
 
 impl Voice {
@@ -231,6 +240,7 @@ impl Voice {
             gains: ((1.0 - right).sqrt(), right.sqrt()),
             weights: note.timbre.partials().iter().map(|(_, weight)| weight).sum(),
             length: note.envelope.length(),
+            filters: None,
         }
     }
 
@@ -255,9 +265,24 @@ impl Voice {
     #[cfg(test)]
     pub(crate) fn level(&self) -> f32 {
         let time = self.time.max(0.0);
-        let fade =
-            self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
-        self.note.volume * self.note.envelope.level(time) * fade
+        self.note.volume * self.note.envelope.level(time) * self.fade(time)
+    }
+
+    /// How much there is to lose if the voice stops now: how loud it is or, if it is still waiting or
+    /// rising, how loud it is about to be.
+    pub(crate) fn worth(&self) -> f32 {
+        let Envelope { attack, .. } = self.note.envelope;
+        self.note.volume * self.note.envelope.level(self.time.max(attack)) * self.fade(self.time.max(0.0))
+    }
+
+    /// What is left of the voice after `time` seconds, if it has been released.
+    fn fade(&self, time: f32) -> f32 {
+        self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0))
+    }
+
+    /// It has not made a sound yet: stopping it now cuts nothing.
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.time <= 0.0
     }
 
     /// The volume of the note.
@@ -312,9 +337,7 @@ impl Voice {
             Timbre::Paper => self.paper(step, note.frequency),
             tonal => self.partials(step, frequency, tonal.partials()),
         };
-        let fade =
-            self.release.map_or(1.0, |(start, length)| (1.0 - (time - start) / length).clamp(0.0, 1.0));
-        let level = sample * note.volume * note.envelope.level(time) * fade;
+        let level = sample * note.volume * note.envelope.level(time) * self.fade(time);
         (level * self.gains.0, level * self.gains.1)
     }
 
@@ -349,8 +372,10 @@ impl Voice {
     /// Noise narrowed between two filters, in rapid pulses like a cicada's tymbals.
     fn cicada(&mut self, step: f32, pulses: f32) -> f32 {
         let white = self.white();
-        self.filtered += (1.0 - (-TAU * CICADA_HIGH * step).exp()) * (white - self.filtered);
-        self.low += (1.0 - (-TAU * CICADA_LOW * step).exp()) * (white - self.low);
+        let (high, low) =
+            *self.filters.get_or_insert_with(|| (smoothing(CICADA_HIGH, step), smoothing(CICADA_LOW, step)));
+        self.filtered += high * (white - self.filtered);
+        self.low += low * (white - self.low);
         self.phase = (self.phase + pulses * step).fract();
         let pulse = sine(self.phase).max(0.0);
         (self.filtered - self.low) * pulse * 3.0
@@ -364,7 +389,8 @@ impl Voice {
             + 0.45 * sine(filter * WATER_SWAY.0 * time)
             + 0.2 * sine(filter * WATER_SWAY.1 * time + 1.3 / TAU);
         self.filtered += (1.0 - exp(-TAU * filter * sway * step)) * (white - self.filtered);
-        self.low += (1.0 - (-TAU * WATER_FLOOR * step).exp()) * (self.filtered - self.low);
+        let (_, floor) = *self.filters.get_or_insert_with(|| (0.0, smoothing(WATER_FLOOR, step)));
+        self.low += floor * (self.filtered - self.low);
         let lap = 0.8 + 0.2 * sine(filter * WATER_LAP * time);
         ((self.filtered - self.low) * lap * WATER_GAIN).clamp(-1.0, 1.0)
     }
@@ -376,8 +402,11 @@ impl Voice {
         let vibrato = 1.0 + 0.006 * (time / BREATH_VIBRATO_TIME).min(1.0) * sine(4.8 * time);
         let tone = self.partials(step, frequency * bend * vibrato, Timbre::Breath.partials());
         let white = self.white();
-        self.filtered += (1.0 - (-TAU * 3.0 * frequency * step).exp()) * (white - self.filtered);
-        self.low += (1.0 - (-TAU * 0.5 * frequency * step).exp()) * (self.filtered - self.low);
+        let (high, low) = *self
+            .filters
+            .get_or_insert_with(|| (smoothing(3.0 * frequency, step), smoothing(0.5 * frequency, step)));
+        self.filtered += high * (white - self.filtered);
+        self.low += low * (self.filtered - self.low);
         let breath = (self.filtered - self.low) * (0.3 + 0.7 * exp(-time / BREATH_CHIFF));
         0.85 * tone + 0.6 * breath
     }
@@ -385,7 +414,8 @@ impl Voice {
     /// Paper: high noise, in crackles that change loudness a few hundred times a second.
     fn paper(&mut self, step: f32, from: f32) -> f32 {
         let white = self.white();
-        self.filtered += (1.0 - (-TAU * from * step).exp()) * (white - self.filtered);
+        let (low, _) = *self.filters.get_or_insert_with(|| (smoothing(from, step), 0.0));
+        self.filtered += low * (white - self.filtered);
         self.phase += PAPER_CRACKLES * step;
         if self.phase >= 1.0 {
             self.phase -= 1.0;

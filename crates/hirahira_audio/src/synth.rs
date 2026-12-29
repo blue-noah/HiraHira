@@ -14,8 +14,9 @@ use crate::pond::Pond;
 use crate::season::{SeasonSound, Voicing};
 use crate::voice::{Envelope, Note, Timbre, Voice};
 
-/// The most voices that play together, for music and effects.
-const VOICES: usize = 32;
+/// The most voices that play together, for music and effects: enough for a chain of sixteen links in
+/// winter, whose celestas ring for six seconds, over the music.
+const VOICES: usize = 64;
 /// The ambience voices: kept apart, so the ambience never steals a voice from the music. The pond
 /// needs the most: its swells of water, a koi and a distant drop.
 const AMBIENT_VOICES: usize = 10;
@@ -31,6 +32,11 @@ const ECHO_DELAY: f32 = 0.37;
 const ECHO_FEEDBACK: f32 = 0.35;
 const ECHO_MIX: f32 = 0.3;
 const MASTER: f32 = 0.8;
+/// The rates of the audio outputs, in samples per second. Beyond the highest, a step would be lost in
+/// the rounding of the seconds a long note counts.
+const RATES: (u32, u32) = (8_000, 768_000);
+/// In how many seconds the master volume goes from silence to full: a jump would click.
+const VOLUME_RAMP: f32 = 0.015;
 /// The drops of the petals of the title screen: the scale degree of each petal, from the first,
 /// where it sits between the speakers, and how loud.
 const PLIP_DEGREES: [i32; 4] = [8, 7, 6, 5];
@@ -96,6 +102,8 @@ pub struct Synth {
     echo: Vec<(f32, f32)>,
     echo_at: usize,
     volume: f32,
+    /// The volume of the last sample, on its way to `volume`; none before the first sample.
+    gain: Option<f32>,
     seed: u32,
     /// The pond, while the title screen is shown.
     pond: Option<Pond>,
@@ -108,7 +116,8 @@ impl Synth {
     /// season `season`: the one the game starts with.
     #[must_use]
     pub fn new(sample_rate: u32, seed: u32, season: Sound) -> Self {
-        let rate = f32::from(u16::try_from(sample_rate.clamp(8_000, 65_535)).unwrap_or(48_000));
+        #[allow(clippy::cast_precision_loss, reason = "whole numbers this small are exact")]
+        let rate = sample_rate.clamp(RATES.0, RATES.1) as f32;
         let echo = (rate * ECHO_DELAY).round();
         #[allow(
             clippy::cast_possible_truncation,
@@ -126,6 +135,7 @@ impl Synth {
             echo,
             echo_at: 0,
             volume: 1.0,
+            gain: None,
             seed: seed | 1,
             pond: None,
             since_plip: PLIP_CALM,
@@ -146,7 +156,8 @@ impl Synth {
         if self.pond.is_some() { Place::Pond } else { Place::Garden }
     }
 
-    /// The master volume, from 0 (muted) to 1.
+    /// The master volume, from 0 (muted) to 1. It gets there in a few hundredths of a second, so that
+    /// nothing clicks; a synthesiser that has not played yet starts there.
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.0);
     }
@@ -155,8 +166,13 @@ impl Synth {
     pub fn set_ambience(&mut self, on: bool) {
         self.ambience = on;
         if !on {
-            self.ambient.iter_mut().flatten().for_each(|voice| voice.release(AMBIENCE_FADE));
+            self.fade_ambience(AMBIENCE_FADE);
         }
+    }
+
+    /// The ambient sounds fade in `seconds` seconds, and those still waiting never start.
+    fn fade_ambience(&mut self, seconds: f32) {
+        fade(&mut self.ambient, seconds);
     }
 
     /// Plays the cue, with the timbres of the current season.
@@ -240,6 +256,7 @@ impl Synth {
             }
             Cue::Splash(pan) => self.splash(pan),
             Cue::Leave => self.leave_pond(),
+            Cue::Return(season) => self.return_to_pond(season),
             Cue::Honour => self.honour(),
             Cue::Letter(letter) => self.play(Note {
                 timbre: Timbre::Pluck,
@@ -364,7 +381,7 @@ impl Synth {
             return;
         }
         self.voices.iter_mut().flatten().for_each(|voice| voice.release(LEAVE_FADE));
-        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(WATER_FADE));
+        self.fade_ambience(WATER_FADE);
         let sound = self.music.sound();
         for (degree, pan) in [(0, -0.4), (2, -0.1), (4, 0.1), (5, 0.4)] {
             self.play(Note {
@@ -388,6 +405,20 @@ impl Synth {
         self.nature.set(sound.ambience);
     }
 
+    /// The game is over and the pond comes back, in season `season`: the game's music fades as the
+    /// pond's did when the game started, and its ambience with it, while the water rises. Nothing
+    /// stops at once here either. On the pond only its season changes.
+    fn return_to_pond(&mut self, season: Sound) {
+        if self.pond.is_some() {
+            self.change_season(season);
+            return;
+        }
+        fade(&mut self.voices, LEAVE_FADE);
+        self.fade_ambience(WATER_FADE);
+        self.music.set_season(season);
+        self.pond = Some(Pond::new(self.random()));
+    }
+
     /// The season changes: the old pad and ambience fade while the new chord comes in. On the pond
     /// only its key and timbres change, for its music and for the game that will follow.
     fn change_season(&mut self, season: Sound) {
@@ -400,7 +431,7 @@ impl Synth {
         if self.pond.is_some() {
             return;
         }
-        self.ambient.iter_mut().flatten().for_each(|voice| voice.release(SEASON_FADE));
+        self.fade_ambience(SEASON_FADE);
         for degree in [0, 2, 4] {
             self.play(voiced(sound.chord, frequency(sound.key.degree(degree)), 0.0, 0.0));
         }
@@ -472,8 +503,16 @@ impl Synth {
         // The echo bounces from one side to the other.
         self.echo[self.echo_at] = (left + echo_right * ECHO_FEEDBACK, right + echo_left * ECHO_FEEDBACK);
         self.echo_at = (self.echo_at + 1) % self.echo.len();
-        let gain = MASTER * self.volume;
+        let gain = MASTER * self.ramp();
         (soft_clip((left + ECHO_MIX * echo_left) * gain), soft_clip((right + ECHO_MIX * echo_right) * gain))
+    }
+
+    /// The volume of the next sample: a step closer to the master volume.
+    fn ramp(&mut self) -> f32 {
+        let most = self.step / VOLUME_RAMP;
+        let gain = self.gain.map_or(self.volume, |gain| gain + (self.volume - gain).clamp(-most, most));
+        self.gain = Some(gain);
+        gain
     }
 
     /// Plays the notes of the music and, if it is on, those of the ambience.
@@ -488,17 +527,17 @@ impl Synth {
         }
     }
 
-    /// Puts the note in a free voice, or in place of the oldest one.
+    /// Puts the note in a free voice, or in place of the one that is missed least.
     fn play(&mut self, note: Note) {
         let voice = Voice::new(note, self.random());
-        let slot = self.voices.iter().position(Option::is_none).unwrap_or(oldest(&self.voices));
+        let slot = self.voices.iter().position(Option::is_none).unwrap_or_else(|| quietest(&self.voices));
         self.voices[slot] = Some(voice);
     }
 
     /// Like [`Synth::play`], among the ambience voices.
     fn play_ambient(&mut self, note: Note) {
         let voice = Voice::new(note, self.random());
-        let slot = self.ambient.iter().position(Option::is_none).unwrap_or(oldest(&self.ambient));
+        let slot = self.ambient.iter().position(Option::is_none).unwrap_or_else(|| quietest(&self.ambient));
         self.ambient[slot] = Some(voice);
     }
 
@@ -519,16 +558,28 @@ impl Synth {
     }
 }
 
-/// The voice that has been playing the longest.
-fn oldest(voices: &[Option<Voice>]) -> usize {
+/// The voice with the least to lose ([`Voice::worth`]); among equals, the one that has been playing the
+/// longest.
+fn quietest(voices: &[Option<Voice>]) -> usize {
+    let missed = |voice: &Option<Voice>| voice.map_or((0.0, 0.0), |voice| (voice.worth(), -voice.age()));
     voices
         .iter()
+        .map(missed)
         .enumerate()
-        .max_by(|(_, first), (_, second)| {
-            let age = |voice: &Option<Voice>| voice.map_or(0.0, |voice| voice.age());
-            age(first).total_cmp(&age(second))
-        })
+        .min_by(|(_, first), (_, second)| first.0.total_cmp(&second.0).then(first.1.total_cmp(&second.1)))
         .map_or(0, |(index, _)| index)
+}
+
+/// The voices fade to silence in `seconds` seconds; those still waiting never start.
+fn fade(voices: &mut [Option<Voice>], seconds: f32) {
+    for slot in voices {
+        if slot.is_some_and(|voice| voice.is_waiting()) {
+            *slot = None;
+        }
+        if let Some(voice) = slot {
+            voice.release(seconds);
+        }
+    }
 }
 
 /// A note played this way.
@@ -878,7 +929,7 @@ mod tests {
     }
 
     #[test]
-    fn too_many_sounds_replace_the_oldest() {
+    fn too_many_sounds_as_loud_replace_the_oldest() {
         let mut synth = quiet();
         for _ in 0..VOICES {
             synth.cue(Cue::Gust);
@@ -889,7 +940,50 @@ mod tests {
         synth.cue(Cue::Land);
         assert_eq!(synth.sounding(), VOICES);
         let oldest_left = synth.voices.iter().flatten().map(Voice::age).fold(0.0_f32, f32::max);
-        assert!(oldest_left < 32.0 * 0.001 + youngest, "the oldest has been replaced");
+        assert!(oldest_left < 64.0 * 0.001 + youngest, "the oldest has been replaced");
+    }
+
+    #[test]
+    fn too_many_sounds_replace_the_one_that_is_missed_least() {
+        // Given every voice taken: a long chord, the oldest, a note about to end, and notes just struck
+        // or still waiting, which cannot be heard yet
+        let mut synth = quiet();
+        let held = Envelope { attack: 0.01, hold: 60.0, decay: 1.0 };
+        let struck = Note { envelope: held, volume: 0.1, ..crate::voice::tests::note(Timbre::Pad) };
+        synth.play(Note { frequency: 100.0, ..struck });
+        listen(&mut synth, 0.1);
+        synth.play(Note { frequency: 200.0, envelope: Envelope::struck(0.1), ..struck });
+        listen(&mut synth, 0.3);
+        for index in 2..VOICES {
+            synth.play(Note { delay: if index % 2 == 0 { 0.0 } else { 0.5 }, ..struck });
+        }
+        assert_eq!(synth.sounding(), VOICES);
+        // When another one comes
+        synth.play(Note { frequency: 300.0, ..struck });
+        // Then it takes the place of the note about to end
+        let playing =
+            |pitch: f32| synth.voices.iter().flatten().any(|voice| (voice.frequency() - pitch).abs() < 1e-3);
+        assert!(playing(100.0) && !playing(200.0) && playing(300.0));
+        assert_eq!(synth.sounding(), VOICES);
+    }
+
+    #[test]
+    fn the_volume_glides_without_a_jump() {
+        // Given a synthesiser that plays a steady chord
+        let mut synth = Synth::new(RATE, 3, Sound::Spring);
+        let usual = largest_jump(&render(&mut synth, 3.0));
+        for volume in [0.0, 1.0, 0.25] {
+            // When the volume changes
+            synth.set_volume(volume);
+            // Then no sample is further from the last than the ramp and the music themselves go
+            let jump = largest_jump(&render(&mut synth, 0.05));
+            assert!(jump < 1.5 * usual, "{volume}: {jump} {usual}");
+            // And after the ramp the volume is exactly the one asked for
+            assert_eq!(synth.gain, Some(volume));
+        }
+        synth.set_volume(0.0);
+        render(&mut synth, VOLUME_RAMP + 0.001);
+        assert_eq!(listen(&mut synth, 0.5), (0.0, 0.0), "muted, there is nothing at all");
     }
 
     #[test]
@@ -934,9 +1028,35 @@ mod tests {
     }
 
     #[test]
-    fn odd_sample_rates_are_clamped() {
-        assert!((Synth::new(1, 1, Sound::Spring).step - 1.0 / 8_000.0).abs() < 1e-9);
-        assert!((Synth::new(1_000_000, 1, Sound::Spring).step - 1.0 / 65_535.0).abs() < 1e-9);
+    fn the_step_is_the_one_of_the_output() {
+        for (rate, exact) in
+            [(44_100, 44_100.0), (96_000, 96_000.0), (192_000, 192_000.0), (384_000, 384_000.0)]
+        {
+            assert_eq!(Synth::new(rate, 1, Sound::Spring).step.to_bits(), (1.0_f32 / exact).to_bits());
+        }
+        // Only what no output has is clamped
+        assert_eq!(Synth::new(1, 1, Sound::Spring).step.to_bits(), (1.0_f32 / 8_000.0).to_bits());
+        let fastest = Synth::new(u32::MAX, 1, Sound::Spring).step;
+        assert_eq!(fastest.to_bits(), (1.0_f32 / 768_000.0).to_bits());
+        // And even there the seconds of the longest note, half a minute of the pond's drone, go on
+        assert!(30.0 + fastest > 30.0);
+    }
+
+    #[test]
+    fn a_sound_has_the_same_pitch_at_every_rate() {
+        for rate in [44_100_u32, 48_000, 96_000, 192_000, 384_000] {
+            // Given a tone at 440 Hz and nothing else
+            let mut synth = Synth::new(rate, 3, Sound::Spring);
+            synth.music.wait(1.0e6);
+            synth.set_ambience(false);
+            let held = Envelope { attack: 0.001, hold: 1.0, decay: 0.1 };
+            synth.play(Note { envelope: held, ..crate::voice::tests::note(Timbre::Pluck) });
+            // Then in a quarter of a second of the output, before the echo, it rises 110 times
+            let mut out = vec![0.0; usize::try_from(rate / 4).unwrap()];
+            synth.render(&mut out, 1);
+            let rises = out.windows(2).filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0).count();
+            assert!((109..=111).contains(&rises), "{rate}: {rises}");
+        }
     }
 
     /// Renders `seconds` seconds in stereo.
@@ -1148,27 +1268,36 @@ mod tests {
         })
     }
 
-    /// Plays `seconds` seconds one sample at a time, and checks that every voice that ends, or is
-    /// replaced, was already silent: a voice cut while it sounds would click.
+    /// The age, the loudness and the full volume of every voice, for the music and for the ambience.
+    fn sounds(synth: &Synth) -> Vec<Option<(f32, f32, f32)>> {
+        synth
+            .voices
+            .iter()
+            .chain(&synth.ambient)
+            .map(|voice| voice.map(|voice| (voice.age(), voice.level(), voice.volume())))
+            .collect()
+    }
+
+    /// Checks that every voice that has ended since `before`, or has been replaced, was already silent:
+    /// a voice cut while it sounds would click. A voice ends by itself below a thousandth of its volume.
+    fn assert_nothing_stopped(before: &[Option<(f32, f32, f32)>], synth: &Synth, when: f32) {
+        for (was, now) in before.iter().zip(sounds(synth)) {
+            if let Some((age, level, volume)) = *was
+                && now.is_none_or(|(now, ..)| now < age)
+            {
+                assert!(level < 1e-4_f32.max(1e-3 * volume), "a voice stopped at {level} after {when} s");
+            }
+        }
+    }
+
+    /// Plays `seconds` seconds one sample at a time, and checks that nothing stops at once.
     fn assert_nothing_stops_at_once(synth: &mut Synth, seconds: f32) {
         let mut frame = [0.0; 2];
         let mut time = 0.0;
         while time < seconds {
-            let before: Vec<Option<(f32, f32)>> = synth
-                .voices
-                .iter()
-                .chain(&synth.ambient)
-                .map(|voice| voice.map(|voice| (voice.age(), voice.level())))
-                .collect();
+            let before = sounds(synth);
             synth.render(&mut frame, 2);
-            let after = synth.voices.iter().chain(&synth.ambient).map(|voice| voice.map(|voice| voice.age()));
-            for (was, now) in before.into_iter().zip(after) {
-                if let Some((age, level)) = was
-                    && now.is_none_or(|now| now < age)
-                {
-                    assert!(level < 1e-4, "a voice stopped at {level} after {time} s");
-                }
-            }
+            assert_nothing_stopped(&before, synth, time);
             time += synth.step;
         }
     }
@@ -1179,6 +1308,28 @@ mod tests {
         let mut synth = Synth::new(8_000, 17, Sound::Summer).at(Place::Pond);
         // Then every sound fades out by itself: none is replaced while it can be heard
         assert_nothing_stops_at_once(&mut synth, 60.0);
+    }
+
+    #[test]
+    fn a_long_chain_in_winter_never_cuts_a_sound_short() {
+        // Given the garden in winter, whose celestas ring for many seconds, with its music and bells
+        let mut synth = Synth::new(8_000, 11, Sound::Spring);
+        synth.cue(Cue::Season(Sound::Winter));
+        assert_nothing_stops_at_once(&mut synth, 9.0);
+        // When a chain of sixteen links follows, as fast as the game can go
+        let timing = Rules::default().timing;
+        let link = seconds(timing.clear_ticks + timing.settle_ticks_per_row);
+        for chain in 1..=16 {
+            let before = sounds(&synth);
+            synth.cue(Cue::Bloom { chain, cells: 12 });
+            assert_nothing_stopped(&before, &synth, f32::from(chain) * link);
+            assert_nothing_stops_at_once(&mut synth, link);
+        }
+        // Then no note is cut while it can be heard, not even by the next season
+        let before = sounds(&synth);
+        synth.cue(Cue::Season(Sound::Spring));
+        assert_nothing_stopped(&before, &synth, 0.0);
+        assert_nothing_stops_at_once(&mut synth, 3.0);
     }
 
     /// The RMS level of the quietest tenth of a second.
@@ -1230,6 +1381,68 @@ mod tests {
             let ambient: Vec<Timbre> = synth.ambient.iter().flatten().map(Voice::timbre).collect();
             assert!(!ambient.contains(&Timbre::Water), "the water has gone");
         }
+    }
+
+    #[test]
+    fn returning_to_the_pond_fades_the_game_without_a_gap_or_a_click() {
+        for season in SEASONS {
+            // Given the garden, with a gust whose notes are still to come
+            let mut synth = Synth::new(16_000, 11, Sound::Winter);
+            let mut played = render_at(&mut synth, 16_000, 8.0);
+            synth.cue(Cue::Bloom { chain: 3, cells: 9 });
+            played.extend(render_at(&mut synth, 16_000, 0.1));
+            let before = sounds(&synth);
+            // When the pond comes back, in the season of the next game
+            synth.cue(Cue::Return(season));
+            assert_eq!((synth.place(), synth.music.sound()), (Place::Pond, SeasonSound::of(season)));
+            // Then nothing is cut, and the notes that were waiting never start
+            assert_nothing_stopped(&before, &synth, 0.0);
+            assert!(synth.voices.iter().flatten().all(|voice| !voice.is_waiting()));
+            let mut after = render_at(&mut synth, 16_000, 0.01);
+            let last = &played[played.len() - 2..];
+            let seam = (after[0] - last[0]).abs().max((after[1] - last[1]).abs());
+            let usual = largest_jump(&played[played.len() - 3_200..]);
+            assert!(seam <= usual, "{season:?}: {seam} against {usual}");
+            assert_nothing_stops_at_once(&mut synth, WATER_FADE + 0.5);
+            // And there is never a silent moment, and the water has come
+            after.extend(render_at(&mut synth, 16_000, 3.0));
+            assert!(quietest_tenth(&after, 16_000) > 0.001, "{season:?}");
+            assert!(synth.ambient.iter().flatten().any(|voice| voice.timbre() == Timbre::Water));
+            // And from there a new game starts as it does from the first pond
+            synth.cue(Cue::Leave);
+            assert_eq!(synth.place(), Place::Garden);
+        }
+    }
+
+    #[test]
+    fn returning_to_the_pond_from_the_pond_only_changes_its_season() {
+        let mut synth = Synth::new(RATE, 3, Sound::Spring).at(Place::Pond);
+        listen(&mut synth, 1.0);
+        let pond = synth.pond.clone();
+        synth.cue(Cue::Return(Sound::Autumn));
+        assert_eq!((&synth.pond, synth.music.sound()), (&pond, SeasonSound::of(Sound::Autumn)));
+    }
+
+    #[test]
+    fn ambient_sounds_still_waiting_never_start_once_they_must_stop() {
+        let stops: [fn(&mut Synth); 4] = [
+            |synth| synth.set_ambience(false),
+            |synth| synth.cue(Cue::Season(Sound::Winter)),
+            |synth| synth.cue(Cue::Return(Sound::Spring)),
+            |synth| synth.set_volume(1.0),
+        ];
+        let left = stops.map(|stop| {
+            // Given a little bird that sings and one that waits for its turn
+            let mut synth = quiet();
+            let bird = crate::voice::tests::note(Timbre::Chirp);
+            synth.play_ambient(bird);
+            synth.play_ambient(Note { delay: 0.2, ..bird });
+            listen(&mut synth, 0.01);
+            // When the ambience stops, only the first one is left, to fade
+            stop(&mut synth);
+            synth.ambient.iter().flatten().count()
+        });
+        assert_eq!(left, [1, 1, 1, 2], "the volume stops none of them");
     }
 
     #[test]
