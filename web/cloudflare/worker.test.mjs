@@ -109,7 +109,7 @@ test("with Do Not Track or Global Privacy Control no page asks for the script of
   const visits = () => execFileSync("node", [join(here, "visits.mjs"), "main", folder], { stdio: "pipe" });
   visits();
   const html = await readFile(join(folder, "index.html"), "utf8");
-  const [, code] = html.match(/<script>([\s\S]*)<\/script>/);
+  const code = html.slice(html.indexOf("<script>") + "<script>".length, html.lastIndexOf("</script>"));
   assert.ok(!html.includes("<script "), "nothing the browser loads by itself");
   const asked = (navigator, page = {}) => {
     const added = [];
