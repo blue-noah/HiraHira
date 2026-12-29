@@ -6,7 +6,8 @@
 # is pressed as a hand would; the contacts of the joystick, which openMSX has none of without a real one, are
 # changed where the ROM has just read them (_contacts, game.s).
 #
-# Run from msx/, after `make game`. It writes build/controls.txt.
+# Run from msx/, after `make game`. It writes build/controls.txt: its last line says "tried" only if the run
+# has come to its end, and make then looks in it for every key of keys.txt.
 
 set vsync off
 set throttle off
@@ -49,13 +50,19 @@ debug set_bp [symbol _mark] {} {
             22 { event sound on=0 }
             23 { event settings open=1; set ::row -1 }
             24 { event day open=1; set ::row -1 }
-            238 { event PANIC; finish }
+            238 { event PANIC; stop "a panic" }
         }
     }
 }
 
 proc finish {} {
     puts $::report "$::tried keys and contacts tried, $::wrong wrong"
+    close $::report
+    exit
+}
+# The run ends before its time, and the last line is not that of `finish`.
+proc stop {why} {
+    puts $::report "WRONG stopped by $why after $::tried keys and contacts"
     close $::report
     exit
 }
@@ -245,4 +252,4 @@ proc run {} {
     finish
 }
 coroutine main run
-after time 600 { puts $::report "too slow"; incr ::wrong; finish }
+after time 600 { stop "the time" }

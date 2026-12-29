@@ -344,6 +344,17 @@ impl Scores {
         true
     }
 
+    /// The tables with the row being typed, its initials as they are: what to save when the game goes
+    /// to the background and may not come back. The player goes on typing. None if no row is.
+    #[must_use]
+    pub fn draft(&self) -> Option<HighScores> {
+        let typing = self.typing.as_ref()?;
+        let mut tables = self.tables.clone();
+        let entry = Entry { initials: typing.entry.initials(), score: typing.points };
+        tables.table_mut(self.blossoms).insert(entry);
+        Some(tables)
+    }
+
     fn close(&mut self) -> ScoresOutcome {
         self.open = false;
         self.events.push(ScoresEvent::Closed);

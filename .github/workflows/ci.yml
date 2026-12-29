@@ -13,8 +13,10 @@ on:
 permissions:
   contents: read
 
+# The weekly and the manual runs have a group of their own: a group keeps only one run waiting, and on
+# main they would take the place of a push that is still to be built and published.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-everything' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -29,10 +31,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # To find the last run of main that succeeded.
+      # To find the last commit that was published.
       actions: read
     outputs:
       rust: ${{ steps.paths.outputs.rust }}
+      app: ${{ steps.paths.outputs.app }}
       core: ${{ steps.paths.outputs.core }}
       web: ${{ steps.paths.outputs.web }}
       amiga: ${{ steps.paths.outputs.amiga }}
@@ -65,12 +68,17 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # On main the comparison is with the last run that succeeded, not with the push before: when
-          # that one failed, or gave way to a newer one, its changes still have to be built and
-          # published. No answer means everything.
+          # On main the comparison is with the last commit that was published, not with the push before
+          # nor with the last green run: when one of those failed, gave way to a newer one, or was
+          # green and then not published, its changes still have to be built and published. A deploy
+          # has the commit at the end of its name (run-name in deploy.yml), because the commit GitHub
+          # gives it is the newest of main at that moment, not the one it publishes. The last to start
+          # counts, so that an old deploy run again by hand is seen. No answer, or an answer without a
+          # commit, means everything.
           if [ "$EVENT" = push ]; then
-            BASE=$(gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // ""' || true)
+            title=$(gh api "repos/$REPOSITORY/actions/workflows/deploy.yml/runs?status=success&per_page=50" \
+              --jq '(.workflow_runs | max_by(.run_started_at) | .display_title) // ""') || title=""
+            BASE=$(grep -oE '^deploy [0-9a-f]{40}$' <<<"$title" | cut -d ' ' -f 2) || BASE=""
           fi
           everything=false
           files=""
@@ -79,7 +87,8 @@ jobs:
           elif [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             everything=true
           else
-            files=$(git diff --name-only "$BASE" HEAD)
+            # A moved file counts where it was and where it is; names are written as they are.
+            files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE" HEAD)
             printf '%s\n' "$files"
             if grep -qE '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|clippy\.toml|rustfmt\.toml)$' <<<"$files"; then
               everything=true
@@ -89,11 +98,18 @@ jobs:
             if [ "$everything" = true ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi
           }
           # The macOS and browser programs embed the fonts and the backdrops in assets/build.
-          rust='^(crates/|assets/fonts/|assets/build/web/|assets/build/[^/]+$)'
+          app='^(crates/|assets/fonts/|assets/build/web/|assets/build/[^/]+$)'
+          # What compiles hirahira_assets, the converter that also writes the pages' data: the crates it
+          # is made of and the fonts inside it.
+          converter='^crates/hirahira_(assets|audio|controls|core|game|garden)/|^assets/fonts/'
           {
-            echo "rust=$(has "$rust")"
+            echo "app=$(has "$app")"
+            # The tests of hirahira_assets also read the Amiga's files, its decoder, and the MSX's keys
+            # and the page of its player.
+            echo "rust=$(has "$app|^assets/build/amiga/|^amiga/hirahira-amiga/src/unpack\.rs$|^msx/hirahira-msx/src/keys\.rs$|^msx/player/index\.html$")"
             echo "core=$(has '^crates/hirahira_core/')"
-            echo "web=$(has "$rust|^web/|^amiga/rust-core/|^scripts/(build-web\.sh|offline\.py)$")"
+            # Its tests read the keymap in the site's data, and what the page does with its worker.
+            echo "web=$(has "$app|^web/|^amiga/rust-core/|^scripts/(build-web\.sh|offline\.py)$|^site/(data/game\.json|templates/offline\.js\.txt)$")"
             # The Amiga game reads its generated files from assets/build/amiga.
             echo "amiga=$(has '^amiga/|^assets/build/amiga/')"
             # The Amiga site carries the disks and the player, built from the game: any change to
@@ -103,17 +119,22 @@ jobs:
             # that reaches them is seen there. The same for the MSX. Their own folders are listed too,
             # for the words that only the published pages have, with the checksums; that scripts/site.sh
             # can write those is tried by the site job. A change to the main site alone does not wait
-            # for the emulators.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(controls|core|game|garden)/|^crates/hirahira_assets/src/site|^web/site/(fonts/(newsreader|hanken-grotesk|shippori-mincho)|favicon\.svg$)|^web/worker/|^web/smoke/(offline-player|serve)\.mjs$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml)$|^web/cloudflare/(amiga\.toml|files\.js)$|^\.github/actions/zola/')"
+            # for the emulators. Of hirahira_assets, only what is the MSX's alone and the tests stay
+            # out: the game includes some of its files and is crunched by it, and it writes the data
+            # of the pages. The maps of the disks are drawn from the real ones here alone. The licences
+            # of the fonts are published too.
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^assets/fonts/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(audio|controls|core|game|garden)/|^crates/hirahira_assets/(Cargo\.toml$|src/([^/]+$|amiga/|site/))|^web/site/(fonts/(newsreader|hanken-grotesk|shippori-mincho)|favicon\.svg$)|^web/worker/|^web/smoke/((offline-player|serve)\.mjs|package.*\.json)$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml|amiga(-plates|_files)\.py)$|^web/cloudflare/(amiga\.toml|files\.js|visits\.mjs)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
-            # and endpoint share the game's lists (ADR 0034).
-            echo "site=$(has '^site/|^scripts/(site(\.sh|-markdown\.py|-plates\.py)|amiga(-plates|_files)\.py|msx-plates\.py)$|^crates/hirahira_assets/|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/|^assets/art/backgrounds/|^msx/Makefile$|^amiga/hirahira-amiga/src/(sprites|copper|pond)\.rs$|^docs/adr/|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/lighthouse/|^web/stats/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^crates/hirahira_(controls|core|game|garden)/|^Makefile$|^\.github/actions/zola/')"
-            # The MSX ROM has the core and what the converter makes of the paintings and of the
-            # Amiga's blossoms; its check plays the reference game of the Amiga's crate.
-            echo "msx=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/')"
-            # The MSX site carries the ROM: the same, and the pages with their data.
-            echo "msx-site=$(has '^msx/|^crates/hirahira_(assets|controls|core)/|^amiga/rust-core/|^assets/art/backgrounds/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^crates/hirahira_(game|garden)/|^web/site/fonts/(newsreader|hanken-grotesk|shippori-mincho)|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py)$|^web/cloudflare/(msx\.toml|files\.js)$|^\.github/actions/zola/')"
+            # and endpoint share the game's lists (ADR 0034). The tests of the pages compare them with
+            # the decisions, the MSX's plan, the workers and the script that builds the MSX site.
+            echo "site=$(has "$converter"'|^site/|^scripts/(site(\.sh|-markdown\.py|-plates\.py)|amiga(-plates|_files)\.py|msx-plates\.py|build-msx-site\.sh)$|^crates/hirahira_render/src/(tessellate\.rs|petal\.wgsl)$|^assets/build/amiga/|^assets/art/(backgrounds|pixel)/|^msx/Makefile$|^amiga/hirahira-amiga/src/(sprites|copper|pond)\.rs$|^docs/adr/|^docs/plans/msx-port\.md$|^web/site/|^web/amiga/|^web/msx/|^web/smoke/|^web/lighthouse/|^web/stats/|^web/worker/|^web/cloudflare/|^web/_headers$|^web/_redirects$|^Makefile$|^\.github/actions/zola/')"
+            # The MSX ROM has the core and what the converter makes of the paintings, of the Amiga's
+            # blossoms and of the flowers in pixel art; its check plays the reference game of the Amiga's crate.
+            echo "msx=$(has "$converter"'|^msx/|^amiga/rust-core/|^assets/art/(backgrounds|pixel)/|^assets/build/amiga/cells/')"
+            # The MSX site carries the ROM: the same, and the pages with their data. The map of the ROM is
+            # compared with the real one here alone.
+            echo "msx-site=$(has "$converter"'|^msx/|^amiga/rust-core/|^assets/art/(backgrounds|pixel)/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^web/site/fonts/(newsreader|hanken-grotesk|shippori-mincho)|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py|msx-plates\.py)$|^web/cloudflare/(msx\.toml|files\.js)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -214,7 +235,7 @@ jobs:
   # The macOS app: lint, tests and a release build of the binary (ADR 0001).
   macos:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -279,6 +300,7 @@ jobs:
           npx --prefix web/smoke playwright install --with-deps chromium webkit
           node web/smoke/keys.mjs web/dist
           node web/smoke/gestures.mjs web/dist
+          node web/smoke/trouble.mjs web/dist
       # The first visit, the start with no network, the updates and the removal (ADR 0052).
       - name: Without a network, and from one version to the next
         run: node web/smoke/offline.mjs web/dist
@@ -580,6 +602,7 @@ jobs:
         run: |
           xvfb-run -a make -C msx game-check
           xvfb-run -a make -C msx keys-check
+          xvfb-run -a make -C msx keep-check
           xvfb-run -a make -C msx game-check MACHINE=C-BIOS_MSX2+_EU_V9968
           xvfb-run -a make -C msx game-check-88
       - name: Screenshots

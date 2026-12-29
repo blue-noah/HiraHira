@@ -99,7 +99,7 @@ pub static mut UNDRAWN: bool = false;
 pub struct Changes {
     due: Option<Due>,
     next: bool,
-    season: bool,
+    pub season: bool,
     /// The rows the falling blossoms have gone down.
     rows: u8,
     /// They were falling after the last tick.
@@ -465,11 +465,13 @@ impl Screen {
         self.due = Due::Nothing;
     }
 
-    /// Notes what the cells must show after frost has come in: it is in the hidden row, over the
-    /// blossoms at rest.
+    /// Notes what the cells must show after frost has come in: over the blossoms at rest, in the hidden
+    /// row or, if this frame is late, already below it.
+    #[optimize(size)]
+    #[inline(never)]
     fn frost(&mut self, game: &Game) {
         for column in 0..COLUMNS {
-            self.arrive(game, column, ROWS - 1);
+            let _ = (0..ROWS).rev().any(|row| self.arrive(game, column, row));
         }
     }
 

@@ -842,6 +842,9 @@ pub struct Title {
     splashed: [u32; DRIFTS as usize],
 }
 
+/// The most time the pond makes up for after a pause of the frames.
+const MAX_LAG: Duration = Duration::from_secs(1);
+
 /// How many petals the menu has.
 const CHOICES: usize = Choice::ALL.len();
 /// The guide is steered in steps of this many seconds.
@@ -1104,7 +1107,8 @@ impl Title {
         if self.phase == Phase::Gone {
             return false;
         }
-        let seconds = elapsed.as_secs_f32();
+        // The pond does not live again the hours a hidden page or a closed laptop was away.
+        let seconds = elapsed.min(MAX_LAG).as_secs_f32();
         for (glow, choice) in self.glow.iter_mut().zip(Choice::ALL) {
             approach(glow, if choice == self.choice { 1.0 } else { 0.0 }, GLOW_RATE, seconds);
         }

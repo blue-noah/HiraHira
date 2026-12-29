@@ -3,7 +3,7 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hirahira_game::{Insets, PondView, Scene};
 use hirahira_garden::Season;
@@ -86,6 +86,8 @@ pub struct Renderer {
     /// What the driver says of the GPU: the desktop app keeps only its vendor and generation for
     /// the anonymous statistics (ADR 0034).
     adapter: wgpu::AdapterInfo,
+    /// Why the device is lost, once it is: see [`Renderer::loss`].
+    lost: Arc<OnceLock<String>>,
 }
 
 /// Device, textures and pipelines: draws a scene into any texture.
@@ -195,8 +197,13 @@ impl Renderer {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
+        let lost = Arc::new(OnceLock::new());
+        let tell = Arc::clone(&lost);
+        device.set_device_lost_callback(move |reason, why| {
+            let _ = tell.set(format!("{reason:?}: {why}"));
+        });
         let painter = Painter::new(device, queue, config.format, crate::rig::catalogue);
-        Ok(Self { surface, config, painter, insets: Insets::NONE, adapter: adapter.get_info() })
+        Ok(Self { surface, config, painter, insets: Insets::NONE, adapter: adapter.get_info(), lost })
     }
 
     /// Has `report` tell the errors of the GPU from here on, instead of ending the program as wgpu
@@ -210,6 +217,13 @@ impl Renderer {
                 report(&error);
             }
         }));
+    }
+
+    /// Why the GPU has gone, if it has: its process or its driver has started again, or a phone has
+    /// taken it back. This drawing shows nothing more, and says no error: a new one is needed.
+    #[must_use]
+    pub fn loss(&self) -> Option<&str> {
+        self.lost.get().map(String::as_str)
     }
 
     /// The GPU's name and PCI vendor, as the driver gives them; the vendor is 0 when the driver
@@ -562,10 +576,14 @@ impl Painter {
                         let (x, y) = (clamp(clip.x, width), clamp(clip.y, height));
                         let right = clamp(clip.x + clip.width, width);
                         let bottom = clamp(clip.y + clip.height, height);
-                        [x, y, right.saturating_sub(x).max(1), bottom.saturating_sub(y).max(1)]
+                        [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
                     }
                     None => [0, 0, width, height],
                 };
+                // Nothing shows through an empty clip: a scroll still rolled up.
+                if scissor[2] == 0 || scissor[3] == 0 {
+                    continue;
+                }
                 if bound.scissor != Some(scissor) {
                     let [x, y, w, h] = scissor;
                     pass.set_scissor_rect(x, y, w, h);
@@ -1127,7 +1145,10 @@ fn upload_bitmap(
         function.call3(browser, &source, &destination, &size)?;
         Ok(())
     };
-    copy().map_err(|why| {
+    let copied = copy();
+    // Its memory is free at once, without waiting for the browser's garbage collector.
+    bitmap.close();
+    copied.map_err(|why| {
         Error::Copy(
             why.dyn_ref::<js_sys::Error>().map_or_else(|| format!("{why:?}"), |why| why.message().into()),
         )
