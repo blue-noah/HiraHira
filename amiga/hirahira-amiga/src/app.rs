@@ -2253,7 +2253,10 @@ impl World {
                 );
             }
             swaying.unpacked += 1;
+            // At most a field: one wrong reading of the clock would leave a cost that never fits again,
+            // and no other frame would be unpacked to correct it.
             let cost = self.timer.map_or(0, |timer| timer.read_e_clock().0).wrapping_sub(start);
+            let cost = cost.min(frequency / 50);
             swaying.cost = (swaying.cost.saturating_mul(7).saturating_add(cost) / 8).max(1);
         }
         swaying.slots.done(slot, angle);
