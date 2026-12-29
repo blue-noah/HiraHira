@@ -217,15 +217,19 @@ impl Pond {
         self.chip.start().wrapping_add(CHAINS + (channel * 2 + usize::from(parity)) * CHAIN)
     }
 
+    /// The palettes of the file.
+    fn colours(&self) -> &[u8] {
+        // SAFETY: the palettes' bytes, ours and only read.
+        unsafe { core::slice::from_raw_parts(self.rest.start().add(PALETTES), 3 * COLOURS) }
+    }
+
     /// The list at `light` sixteenths, with the chains of field `parity`.
     #[optimize(size)]
     fn write_list(&self, light: u32, parity: u8) {
         let chains = core::array::from_fn(|channel| self.chain(channel, parity) as u32);
         let list = self.list();
-        // SAFETY: the palettes' bytes, ours and only read here.
-        let colours = unsafe { core::slice::from_raw_parts(self.rest.start().add(PALETTES), 3 * COLOURS) };
         // SAFETY: our list, WORDS long.
-        build(colours, &chains, Veil::new(self.veil, light), |at, word| unsafe {
+        build(self.colours(), &chains, Veil::new(self.veil, light), |at, word| unsafe {
             list.add(at).write_volatile(word)
         });
     }
@@ -438,16 +442,18 @@ impl Pond {
         true
     }
 
-    /// The colour around the picture at `light` sixteenths, which the system writes above it: from
-    /// the veil to black.
+    /// The colours at `light` sixteenths that the system writes above the picture: around it, from
+    /// the veil to black, and the water's of the first line, too many for our list to write in time.
     #[optimize(size)]
     fn border(&self, light: u32) {
-        // All 64: the first line shows the others too, until our list begins.
+        // All 64: the first line shows them, our list writes from the second.
         let mut table = [0; 1 + 64 * 3 + 1];
         table[0] = 64 << 16;
-        let colour = Veil::new(self.veil, light).apply([0; 3]);
-        for (slot, &value) in table[1..=64 * 3].iter_mut().zip(colour.iter().cycle()) {
-            *slot = u32::from(value) * 0x0101_0101;
+        let (colours, veil) = (self.colours(), Veil::new(self.veil, light));
+        for (index, slots) in table[1..=64 * 3].chunks_exact_mut(3).enumerate() {
+            for (slot, value) in slots.iter_mut().zip(super::top_colour(colours, index, veil)) {
+                *slot = u32::from(value) * 0x0101_0101;
+            }
         }
         // SAFETY: the screen is open, and the table ends with a zero.
         unsafe { self.gfx.load_rgb32(self.screen.add(offsets::SCREEN_VIEW_PORT), table.as_ptr()) };

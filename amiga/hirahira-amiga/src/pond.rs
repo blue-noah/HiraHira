@@ -300,12 +300,31 @@ const FETCH: u16 = 0x000F;
 const LINES: usize = HEIGHT / 2;
 /// The words of a line: two colours in two halves, with their banks; and of the wait before it.
 const LINE_WORDS: usize = 12;
-/// The words before the lines: the modes, the channels stopped, the water's colours.
-const TOP_WORDS: usize = 2 * (4 + 2 * CHANNELS + 2 * 16);
-/// The words of the copper list.
-pub const WORDS: usize = TOP_WORDS + LINES * (LINE_WORDS + 2) - 2 + 2 * (4 * CHANNELS + 4 * 16) + 2 + 2;
+/// The words before the lines: the modes and the channels stopped.
+const TOP_WORDS: usize = 2 * (5 + 2 * CHANNELS);
+/// The words of the copper list. The first line has none of its own.
+pub const WORDS: usize = TOP_WORDS + (LINES - 1) * (LINE_WORDS + 2) + 2 * (4 * CHANNELS + 4 * 16) + 2 + 2;
 /// The place in the list of the first sprite pointer's value: four moves a channel.
-pub const POINTERS: usize = TOP_WORDS + (POINT_LINE + 1) * (LINE_WORDS + 2) - 2 + 1;
+pub const POINTERS: usize = TOP_WORDS + POINT_LINE * (LINE_WORDS + 2) + 1;
+
+/// The water's light at the top, in 256ths.
+const TOP_LIGHT: u32 = 287;
+
+/// The colours the system writes above the screen, through `veil`: black, and the water's 15 of the
+/// first line. Our list starts with that line, and before it wrote them all the beam was half way.
+#[cfg_attr(target_arch = "m68k", optimize(size))]
+#[must_use]
+pub fn top_colour(colours: &[u8], index: usize, veil: Veil) -> [u8; 3] {
+    let water = index.checked_sub(usize::from(WATER)).filter(|water| (1..16).contains(water));
+    veil.apply(water.map_or([0; 3], |water| lit(colours, water, TOP_LIGHT)))
+}
+
+/// The colour `index` of the file in `share` 256ths of its light.
+fn lit(colours: &[u8], index: usize, share: u32) -> [u8; 3] {
+    core::array::from_fn(|axis| {
+        u8::try_from(u32::from(colours[3 * index + axis]) * share / 256).unwrap_or(u8::MAX)
+    })
+}
 
 /// The list, one for both fields: the dual playfield, the sprites, the colours through
 /// `veil`, the water darker towards the bottom.
@@ -318,41 +337,30 @@ pub fn build(colours: &[u8], chains: &[u32; CHANNELS], veil: Veil, mut put: impl
         at += 2;
         at
     };
-    let colour = |index: usize, share: u32| -> [u32; 3] {
-        let shaded = |axis| (u32::from(colours[3 * index + axis]) * share / 256).min(255);
-        veil.apply(core::array::from_fn(|axis| u8::try_from(shaded(axis)).unwrap_or(u8::MAX))).map(u32::from)
-    };
+    let colour = |index: usize, share: u32| veil.apply(lit(colours, index, share)).map(u32::from);
     let high = |[r, g, b]: [u32; 3]| low_word((r >> 4) << 8 | (g >> 4) << 4 | b >> 4);
     let low = |[r, g, b]: [u32; 3]| low_word((r & 15) << 8 | (g & 15) << 4 | b & 15);
     raw([BPLCON0, CONTROL]);
     raw([FMODE, FETCH]);
     raw([BPLCON2, PRIORITY]);
     raw([BPLCON4, SPRITE_BANKS]);
+    raw([BPLCON3, COLOURING]);
     let (pos, ctl) = control(WIDTH as i32, STOP_LINE, 1, false);
     for channel in 0..CHANNELS as u16 {
         raw([SPR0POS + 8 * channel, pos]);
         raw([SPR0POS + 8 * channel + 2, ctl]);
     }
-    // The water whole, before the first line is far on; then two colours a line.
-    for nibbles in [0, LOCT] {
-        raw([BPLCON3, COLOURING | nibbles]);
-        for (index, register) in (1..16).zip(WATER + 1..) {
-            let value = colour(index, 287);
-            raw([COLOR00 + 2 * register, if nibbles == 0 { high(value) } else { low(value) }]);
+    // The first line has the system's colours ([`top_colour`]); then two colours a line.
+    for line in 1..LINES {
+        let beam = 43 + line;
+        if beam == 256 {
+            raw(PAST_255);
         }
-    }
-    for line in 0..LINES {
-        if line > 0 {
-            let beam = 43 + line;
-            if beam == 256 {
-                raw(PAST_255);
-            }
-            raw([low_word(low_long(beam & 0xFF)) << 8 | 0xE1, WAIT]);
-        }
+        raw([low_word(low_long(beam & 0xFF)) << 8 | 0xE1, WAIT]);
         // From 1.12 at the top to 0.70 at the bottom, two colours a line: as many as the copper
         // writes before the line's first pixel. The first of the 16 is black: the background, which
         // is the border too.
-        let share = 287 - low_long(line / BAND) * 108 / low_long(LINES / BAND);
+        let share = TOP_LIGHT - low_long(line / BAND) * 108 / low_long(LINES / BAND);
         let index = line % BAND * 2;
         let register = if index == 0 { 0 } else { WATER + low_word(low_long(index)) };
         let pair = [
@@ -487,6 +495,20 @@ mod tests {
             .collect();
         assert_eq!(lines.len(), LINES - 1);
         assert_eq!(lines.iter().filter(|line| **line < 44).count(), 43);
+    }
+
+    #[test]
+    fn the_first_line_has_its_colours_before_the_list_begins() {
+        let colours: [u8; 3 * COLOURS] = core::array::from_fn(|at| (at * 5 % 256).try_into().unwrap_or(0));
+        let veil = Veil::new([0; 3], 16);
+        // The list writes no colour before its first wait: the system has them all.
+        let mut words = vec![0; WORDS];
+        build(&colours, &[0; CHANNELS], veil, |at, word| words[at] = word);
+        let before = words.chunks(2).take_while(|pair| pair[1] != WAIT);
+        assert_eq!(before.filter(|pair| (COLOR00..COLOR00 + 64).contains(&pair[0])).count(), 0);
+        // Black around the picture and in front, then the water at its brightest.
+        assert!((0..=16).chain(32..64).all(|index| top_colour(&colours, index, veil) == [0; 3]));
+        assert_eq!(top_colour(&colours, 17, veil), [16, 22, 28]);
     }
 
     #[test]
