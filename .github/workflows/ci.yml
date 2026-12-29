@@ -278,6 +278,7 @@ jobs:
           npm ci --prefix web/smoke --no-audit --no-fund
           npx --prefix web/smoke playwright install --with-deps chromium webkit
           node web/smoke/keys.mjs web/dist
+          node web/smoke/gestures.mjs web/dist
       # The first visit, the start with no network, the updates and the removal (ADR 0052).
       - name: Without a network, and from one version to the next
         run: node web/smoke/offline.mjs web/dist

@@ -56,6 +56,7 @@ make lighthouse                               # Lighthouse and the Core Web Vita
 scripts/mac-app.sh                             # HiraHira.app for Macs with Apple silicon, and its zip, in target/mac
 scripts/ios-simulator.sh                       # the game in the iPhone simulator, with a picture and its telemetry
 node web/smoke/keys.mjs                        # every key pressed in the browser game, after scripts/build-web.sh
+node web/smoke/gestures.mjs                    # every touch gesture in the browser game, at the pixel density of an iPhone
 node web/smoke/offline.mjs                     # the game without a network and its updates (ADR 0052), in Chromium and WebKit, after scripts/build-web.sh
 node web/smoke/offline-player.mjs web/msx-dist # the MSX or the Amiga player without a network, after the scripts that build their sites
 node --test web/smoke/pages.test.mjs           # the checks of the pages that need no browser
