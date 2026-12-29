@@ -246,7 +246,7 @@ The music is rearranged for 4 channels, one of the risks of section 11.
 
 [Copperline](https://github.com/CopperlineHQ/Copperline) is an Amiga emulator written in Rust, licensed GPL-3.0-or-later. Checked on 15 December 2026 on the official repository:
 
-- **The version:** 1.4.0, from 12 December 2026. The project started in June 2026 and has a release every week or two.
+- **The version:** 1.5.0, from 19 December 2026, since 29 December in CI and in the site's player; the measures below say which version they were made with. The project started in June 2026 and has a release every week or two.
 - **The accuracy:** it emulates OCS, ECS and AGA at the colour clock. It has profiles from the A1000 to the A4000, and for the A1200 the 68030, the frequency and the RAM of the accelerator can be chosen. `amiga/a1200.toml` describes the reference machine; the frequency becomes 49.66 MHz, the nearest multiple of the colour clock.
 - **The ROM:** it starts with the included AROS ROM, with no files to obtain.
 - **Installing on the Mac:**
