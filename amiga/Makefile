@@ -156,10 +156,14 @@ GAME_OPT_LEVEL ?= 3
 # Loops are unrolled as with opt-level 2, not 3. Measured on the reference game on the stock A1200:
 # 8 KB less on the disk, and 1 458 fields skipped against 1 485. At 100 the calm skips 26 more.
 GAME_RUSTFLAGS := -C llvm-args=-unroll-threshold=150
-# The Cargo target, one per opt-level: llc takes the most recent bitcode, and Cargo does not
-# rewrite that of an opt-level already compiled. In a single target, going back to an earlier
-# opt-level, llc would silently have taken the other one's bitcode.
-GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)
+# The processor: the 68020 of the stock A1200. The same code runs on the 68030 of the
+# accelerators (a1200.toml), while code for the 68030 is not guaranteed on the 68020.
+GAME_CPU := M68020
+# The Cargo target, one per opt-level, processor and flags, these two as a checksum: llc takes the
+# most recent bitcode, and Cargo does not rewrite what it has already compiled with the same ones.
+# In a single target, going back to earlier flags, llc would silently have taken the others'
+# bitcode.
+GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)-$(shell echo '$(GAME_CPU) $(GAME_RUSTFLAGS)' | cksum | cut -d ' ' -f 1)
 GAME_RELEASE := $(GAME_TARGET)/$(RUST_TARGET)/release/build
 # The stack: 12 KB, as the game asks (hirahira-amiga/src/app.rs).
 GAME_STACK := 12288
@@ -171,9 +175,6 @@ MACHINE ?= a1200.toml
 # 68030, while the stock A1200 needs between 420 and 500 with Kickstart 3.1 and between 500 and
 # 600 with AROS (measured on 18 December 2026).
 DEMO_SECONDS ?= $(if $(findstring stock,$(MACHINE)),900,420)
-# The processor: the 68020 of the stock A1200. The same code runs on the 68030 of the
-# accelerators (a1200.toml), while code for the 68030 is not guaranteed on the 68020.
-GAME_CPU := M68020
 # The "large" code model: absolute 32-bit addresses for data.
 GAME_LLC_FLAGS := $(filter-out -mcpu=% -O%,$(LLC_FLAGS)) -O$(or $(filter 0 1 3,$(GAME_OPT_LEVEL)),2) \
 	-mcpu=$(GAME_CPU) -code-model=large
@@ -244,7 +245,7 @@ game:
 		head -c $$(( (512 - $$(wc -c < $(GAME)/HiraHira.dat) % 512) % 512 )) /dev/zero >> $(GAME)/HiraHira.dat; \
 		cat $(addprefix $(AMIGA_ASSETS)/,garden-$$season.hhp blossoms-$$season.hhc sprites-$$season.hhb \
 			plants-$$season.hhg) \
-			>> $(GAME)/HiraHira.dat; \
+			>> $(GAME)/HiraHira.dat || exit 1; \
 	done
 	cat $(AMIGA_ASSETS)/service.hhe >> $(GAME)/HiraHira.dat
 	rm -f $(GAME)/HiraHira.snd $(GAME)/HiraHira.pnd
@@ -281,7 +282,8 @@ adf: game
 	@ls -l $(BUILD)/hirahira.adf $(BUILD)/hirahira-extra.adf
 
 # Presses every key of the keymap, and the joystick, in the game, and checks what each did in its
-# marks (hirahira-amiga/src/trace.rs). About five minutes.
+# marks (hirahira-amiga/src/trace.rs); then a key let go behind the loader of a season change, on the
+# stock A1200. About six minutes.
 keys: game
 	cd .. && cargo run -q --release -p hirahira_assets -- site $(CURDIR)/$(BUILD)/site
 	python3 tools/keys.py "$(COPPERLINE)" $(MACHINE) $(GAME)/HiraHira $(BUILD)/site/game.json $(KICKSTART)

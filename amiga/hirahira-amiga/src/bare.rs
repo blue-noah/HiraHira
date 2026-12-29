@@ -127,7 +127,7 @@ pub use machine::*;
 #[cfg(target_arch = "m68k")]
 mod machine {
     use super::State;
-    use crate::chipset::{list_words, read, registers, wait_blitter};
+    use crate::chipset::{beam_line, list_words, read, registers, wait_blitter};
     use crate::sys::{Ptr, exec, peek32};
     use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
@@ -381,11 +381,10 @@ mod machine {
         let fields = || unsafe { read_volatile(addr_of!((*state).fields)) };
         loop {
             let before = fields();
-            // SAFETY: VPOSR, VHPOSR and INTREQR, read only.
-            let (high, low, request) =
-                unsafe { (read(registers::VPOSR), read(registers::VHPOSR), read(registers::INTREQR)) };
+            let line = beam_line();
+            // SAFETY: INTREQR, read only.
+            let request = unsafe { read(registers::INTREQR) };
             if fields() == before {
-                let line = u32::from(high & 7) << 8 | u32::from(low >> 8);
                 let fields = before + u32::from(request & 0x20 != 0 && line < 100);
                 return super::lines(fields, line);
             }
