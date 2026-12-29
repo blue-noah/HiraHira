@@ -4,6 +4,7 @@
 //
 // Usage: node web/smoke/gestures.mjs [dist folder]      (scripts/build-web.sh makes web/dist)
 import { chromium } from 'playwright';
+import { WITH_GPU } from './gpu.mjs';
 import { serve } from './serve.mjs';
 
 const folder = process.argv[2] ?? new URL('../dist', import.meta.url).pathname;
@@ -14,7 +15,7 @@ const TRIES = 3;
 const server = await serve(folder);
 const browser = await chromium.launch({
   channel: 'chromium',
-  args: ['--enable-unsafe-webgpu', ...(process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] : [])],
+  args: WITH_GPU,
 });
 const failures = [];
 let made = 0;

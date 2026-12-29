@@ -4,12 +4,16 @@
 use hirahira_controls::{Action, Key, Platform, Scope, ways};
 use hirahira_core::Buttons;
 use hirahira_game::{Answer, Press};
-use winit::keyboard::KeyCode;
+use winit::keyboard::{KeyCode, ModifiersState};
 
 /// The keys held down right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Keyboard {
     held: Vec<KeyCode>,
+    /// The keys pressed since the last tick, even if they are up again: a tap between two frames counts.
+    tapped: Vec<KeyCode>,
+    /// Command, Control or Alt is held down.
+    shortcut: bool,
 }
 
 impl Keyboard {
@@ -18,12 +22,34 @@ impl Keyboard {
         self.held.retain(|held| *held != key);
         if pressed {
             self.held.push(key);
+            self.tapped.push(key);
         }
     }
 
     /// Forgets all keys, when the window loses focus.
     pub(crate) fn release_all(&mut self) {
         self.held.clear();
+        self.tapped.clear();
+    }
+
+    /// The modifiers held down are now `state`. macOS does not tell when a key goes up under Command:
+    /// the held ones are let go.
+    pub(crate) fn modified(&mut self, state: ModifiersState) {
+        self.shortcut = state.super_key() || state.control_key() || state.alt_key();
+        if self.shortcut {
+            self.release_all();
+        }
+    }
+
+    /// A key pressed now is a shortcut of the system or of the browser, not of the game.
+    pub(crate) const fn is_shortcut(&self) -> bool {
+        self.shortcut
+    }
+
+    /// The buttons of a tick: the keys held down and those tapped since the tick before.
+    pub(crate) fn tick(&mut self) -> Buttons {
+        let tapped = std::mem::take(&mut self.tapped);
+        tapped.iter().filter_map(|key| button(*key)).fold(self.buttons(), Buttons::with)
     }
 
     /// The buttons matching the keys held down.
@@ -154,6 +180,31 @@ mod tests {
         keyboard.set(KeyCode::KeyA, true);
         keyboard.set(KeyCode::KeyA, false);
         assert_eq!(keyboard.buttons(), Buttons::NONE);
+    }
+
+    #[test]
+    fn a_tap_between_two_ticks_lasts_one_tick() {
+        let mut keyboard = Keyboard::default();
+        keyboard.set(KeyCode::ArrowLeft, true);
+        keyboard.set(KeyCode::ArrowLeft, false);
+        assert_eq!(keyboard.tick(), Buttons::LEFT);
+        assert_eq!(keyboard.tick(), Buttons::NONE);
+        keyboard.set(KeyCode::KeyX, true);
+        assert_eq!(keyboard.tick(), Buttons::ROTATE_CLOCKWISE);
+        assert_eq!(keyboard.tick(), Buttons::ROTATE_CLOCKWISE, "a held key stays");
+    }
+
+    #[test]
+    fn a_shortcut_is_not_for_the_game() {
+        let mut keyboard = Keyboard::default();
+        keyboard.set(KeyCode::ArrowLeft, true);
+        keyboard.modified(ModifiersState::SHIFT);
+        assert!(!keyboard.is_shortcut());
+        keyboard.modified(ModifiersState::SUPER);
+        assert!(keyboard.is_shortcut());
+        assert_eq!(keyboard.tick(), Buttons::NONE, "the held keys are let go");
+        keyboard.modified(ModifiersState::empty());
+        assert_eq!(keyboard, Keyboard::default());
     }
 
     #[test]

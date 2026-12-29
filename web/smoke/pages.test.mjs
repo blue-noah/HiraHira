@@ -397,7 +397,7 @@ test("the sizes of the disks and of the ROM are those scripts/site.sh asks of th
 test("the pages of the two emulators count how long they were open, each as its own platform, and say so", () => {
   for (const [page, platform] of [[amigaPlay, "amiga-web"], [msxPlay, "msx-web"]]) {
     assert.match(page, new RegExp(`import\\("/stats\\.js\\?v=[0-9a-f]{12}"\\)\\.then\\(.*watchPage\\(window, "${platform}"\\)`));
-    assert.ok(page.includes("sends one anonymous note of how long it was open"), platform);
+    assert.ok(page.includes("sends an anonymous note of how long you looked at it when you leave it, and one more each time you come back for a minute or longer"), platform);
   }
 });
 

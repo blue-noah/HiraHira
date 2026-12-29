@@ -237,6 +237,16 @@
 
     // The GPU can go missing inside the game too: the wasm says so with the hirahira-halt event.
     addEventListener("hirahira-halt", event => unsupported(event.detail));
+    // The program has stopped on an error of its own.
+    addEventListener("hirahira-panic", event => unsupported(event.detail, "The garden has stopped",
+      "Something went wrong in the game. Reload the page to play again: your scores are safe."));
+
+    // The game takes every key that reaches its canvas. Those that belong to the browser stop here:
+    // its shortcuts, and Tab, which leads to the link home.
+    addEventListener("keydown", event => {
+      const modifier = ["Control", "Meta", "Alt", "Shift"].includes(event.key);
+      if (event.key === "Tab" || (!modifier && (event.ctrlKey || event.metaKey || event.altKey))) event.stopPropagation();
+    }, { capture: true });
 
     // On iPhone and iPad every browser draws with Safari's engine, so "open it in Chrome" does not
     // help there: WebGPU comes with iOS and iPadOS 26. An iPad asking for the desktop site says
@@ -248,7 +258,7 @@
     // One anonymous note for the page and one per game, and none with Do Not Track or Global Privacy
     // Control: without the script the game plays all the same.
     try {
-      const stats = await import("/stats.js?v=ec7f44a5f263");
+      const stats = await import("/stats.js?v=284e799fd536");
       stats.reportOpening(window, webgpu);
       if (!missing) stats.watchGames(window, gpuInfo);
     } catch (error) {

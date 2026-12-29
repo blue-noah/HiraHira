@@ -42,7 +42,7 @@ Each is an app of its own, on its own address, with the same worker, the same sc
 
 - **The player gets an address that changes with its content.** `/play` used to frame `/player/`, whose files kept their names from a build to the next: a page could meet the emulator of another one, the more so because the zone keeps `.js` files for four hours, and the Amiga's 6 MB were downloaded again at every visit. The build now copies the player to `/player-build/<fingerprint>/`, cached for a year, and the play page frames that; the MSX's ROM is in the same folder. `/player/` stays, with the MSX's licences and source.
 - **The name begins with `/play`** because a worker answers a frame only if the frame's own address is in its scope.
-- **The emulators' pages have no SHA-256 in the list:** Cloudflare adds its beacon to every HTML page. Their address is enough.
+- **The emulators' pages have their SHA-256 in the list like every file** (since 29 December 2026). They had none while Cloudflare Pages added its beacon to every HTML page; Workers serve the file as it is (ADR 0054), and our own deploy adds the script of the visits to other pages only.
 - **The player is kept only after somebody has started it,** ten seconds later. It weighs 6 MB, on either site, and who only looks at the page does not download it twice.
 - **A page left open** changes version only if the emulator has not been started since it opened.
 - **The installed app shows the player alone,** as large as the window, with the controls under it. The Amiga still keeps nothing of a game, and the MSX keeps its scores in the browser as before (ADR 0048): the new address does not touch them.

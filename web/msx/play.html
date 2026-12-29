@@ -363,7 +363,7 @@
     <div class="screen msx">
       <iframe src="/player/index.html" title="HiraHira in webBlueMSX+, an emulated MSX with the V9968" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
     </div>
-    <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit and, once you have started it, the player, 6&nbsp;MB, which opens without a network too. The page sends one anonymous note of how long it was open (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
+    <p class="note">The emulator is <a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>, by fuujii256: an unofficial version for the browser of <a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>, free software under the GNU GPL 2.0 or later. Its <a href="/player/licenses/">licences</a> and its <a href="/player/player-source.tar.xz">complete source</a> are here. It runs in this page and nothing is installed; your browser keeps the game's settings and best scores for your next visit and, once you have started it, the player, 6&nbsp;MB, which opens without a network too. The page sends an anonymous note of how long you looked at it when you leave it, and one more each time you come back for a minute or longer (<a href="https://hirahira.keepcalm.fun/#statistics">what it says</a>), and none with Do Not Track or Global Privacy Control. The emulator is young, and it needs a recent browser and a fast computer or phone. The ROM runs elsewhere too: <a href="/#run">how</a>.</p>
   </section>
 
   <section class="stack">
@@ -413,7 +413,7 @@
 <script type="module">
   // The page cannot see the game inside the emulator: only how long this page was looked at is
   // sent, anonymously, and nothing with Do Not Track or Global Privacy Control (ADR 0034).
-  import("/stats.js?v=ec7f44a5f263").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
+  import("/stats.js?v=284e799fd536").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
 
     // A game is being played from the first click, touch or key in the emulator.
     const frame = document.querySelector(".screen iframe");
