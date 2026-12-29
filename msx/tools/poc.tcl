@@ -35,7 +35,7 @@ if {$poc eq "refused"} {
 set too_fast_vram_access real
 set ::too_fast 0
 proc too_fast_access {args} { incr ::too_fast }
-set too_fast_vram_access_callback too_fast_access
+set VDP.too_fast_vram_access_callback too_fast_access
 
 set map [open build/$poc.map]
 set text [read $map]

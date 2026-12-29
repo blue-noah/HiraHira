@@ -8,6 +8,8 @@
 #   (hirahira_core, game/tests.rs);
 # - captures: the same game as this up to the fourth season, for the site's pictures (scripts/msx-site-images.sh):
 #   build/shots/game-<season>.png, 0 to 3 from spring, each with the most blossoms its field had;
+# - frost: a game with the core's default rules in which frost comes in at tick 2446, the same that changes the
+#   season: it ends when that frost has landed. The frame after the mist plays the most ticks at 50 Hz;
 # - keys: a person's start, with the keys of openMSX's keyboard: the pair must move;
 # - menu: a game, the question answered "No" and then "Yes", the sound off and on, the scores and
 #   back, a game until there is a score, and the scores again, with the keyboard, also with keys
@@ -26,6 +28,8 @@
 set vsync off
 set throttle off
 set run $::env(GAME)
+# The ticks with buttons, and those at which the run ends once all is drawn.
+array set ::lengths {reference {20000 20000} garden {20000 20100} frost {2492 2492}}
 set too_fast_vram_access real
 set ::too_fast 0
 proc too_fast_access {args} { incr ::too_fast }
@@ -116,9 +120,9 @@ debug set_bp [symbol _mark] {} {
         37 { incr ::painted }
         1 { lappend ::shown game; set ::painted 0; set ::state playing; set ::started [machine_info time] }
         2 {
-            if {$::run ni {keys today}} { debug write_block memory [symbol _GAME_SEED] [binary format i 2026] }
+            if {$::run ni {keys today}} { debug write_block memory [symbol _GAME_SEED] [binary format i [expr {$::run eq "frost" ? 2092 : 2026}]] }
             # The reference game has the core's default rules, the others the players'.
-            if {$::run in {reference back}} { debug write memory [symbol _GAME_RULES] 1 }
+            if {$::run in {reference frost back}} { debug write memory [symbol _GAME_RULES] 1 }
         }
         3 { set ::tick [machine_info time] }
         4 {
@@ -132,7 +136,7 @@ debug set_bp [symbol _mark] {} {
             set idle [expr {!([debug read "$::vdp status regs" 2] & 1)}]
             # Now and then, and after every change of season, the first time all is drawn
             # and the command engine rests.
-            if {$::run in {reference garden} && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} {
+            if {$::run in {reference garden frost} && $::state eq "playing" && $idle && ![peek [symbol _UNDRAWN]]} {
                 set season [long [expr {[symbol _GAME_STATE] + 8}]]
                 if {$season != $::season_seen || $::ticks >= 500 * $::looks} {
                     set ::season_seen $season
@@ -147,8 +151,8 @@ debug set_bp [symbol _mark] {} {
         6 {
             lappend ::spans(frame) [expr {[machine_info time] - $::frame}]
             lappend ::spans(sound) $::sounds
-            if {$::state eq "playing" && $::run in {reference garden}
-                    && $::ticks >= ($::run eq "garden" ? 20100 : 20000)
+            if {$::state eq "playing" && $::run in {reference garden frost}
+                    && $::ticks >= [lindex $::lengths($::run) 1]
                     && ![peek [symbol _UNDRAWN]]} {
                 set ::state done
                 # The command engine has a moment to end.
@@ -160,10 +164,10 @@ debug set_bp [symbol _mark] {} {
         238 { set ::state PANIC; after time 0.1 finish }
     }
 }
-if {$run in {reference garden captures}} {
+if {$run in {reference garden frost captures}} {
     debug set_bp [symbol _pressed] {} {
         # The game may play a tick more in its last frame: no buttons then.
-        if {$::ticks < 20000 || $::run eq "captures"} { reg A [next_buttons] } else { reg A 0 }
+        if {$::run eq "captures" || $::ticks < [lindex $::lengths($::run) 0]} { reg A [next_buttons] } else { reg A 0 }
     }
 }
 

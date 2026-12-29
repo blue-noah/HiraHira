@@ -72,6 +72,11 @@ RUST_Z80 ?= $(HOME)/.cache/hirahira/rust-z80
 CORE := $(BUILD)/hirahira-core
 FINGERPRINT := 8007f19c
 
+# The stack goes down from STACK_TOP (start.s) towards the end of the variables, and nothing stops it: STACK is
+# the least to leave it. `make timeline` says what it has never touched.
+STACK_TOP := 0xF380
+STACK := 4096
+
 # Cargo knows what changed: it always runs. Only the crate's object, with the core inside after LTO,
 # is linked: Rust's compiler_builtins stay out, and z80_rt.lib has the arithmetic in assembler.
 # Less inlining than usual saves half a KB of the game and no time is lost.
@@ -102,6 +107,9 @@ define RUST_ROM
 	@size=$$(awk '/^(_CODE|_HOME|_INITIALIZER|_GSINIT|_GSFINAL) /{n = $$5; sub(/\..*/, "", n); t += n} END{print t}' \
 	  $(BUILD)/hirahira-$(1).map); echo "$(BUILD)/hirahira-$(1).rom: $$size bytes of code"; \
 	  if [ $$size -gt $$(($(4) - 0x4018)) ]; then echo "the code is over the variables, at $(4)" >&2; exit 1; fi; \
+	  end=$$(awk '$$2 == "s__HEAP" {print $$1}' $(BUILD)/hirahira-$(1).map); stack=$$(($(STACK_TOP) - 0x$$end)); \
+	  echo "and $$stack bytes for the stack"; \
+	  if [ $$stack -lt $(STACK) ]; then echo "the variables leave less than $(STACK) bytes to the stack" >&2; exit 1; fi; \
 	  far=$$(awk '/^_DATA /{n = $$5; sub(/\..*/, "", n); print n + 0; exit}' $(BUILD)/hirahira-$(1).map); \
 	  echo "and $$far of the 16384 of the far bank"; [ $$far -le 16384 ] || { echo "the far code is too long" >&2; exit 1; }
 	makebin -s 0x30000 $(BUILD)/hirahira-$(1).ihx $(BUILD)/hirahira-$(1).bin
@@ -133,25 +141,33 @@ REFERENCE := score 1840, pairs 455, seasons 20, field 00000000000000000000000000
 GARDEN := score 6440, pairs 435, seasons 1, field 000000000000000000000000000000000000000000000000000000040000030000242377
 # That of 27 December 2026 with the same buttons: the field fills after 24 pairs.
 TODAY := score 40, pairs 24
+# The game of seed 2092 with the reference game's buttons up to tick 2492, when the frost that came with the
+# second season has landed (hirahira_core on the Mac).
+FROST := score 2380, pairs 45, seasons 1, field 020000030070010040070030020010040030010030037040013031021012041127134247
 game-check: game
 	@mkdir -p $(BUILD)/shots && rm -f $(BUILD)/game-*.txt $(BUILD)/shots/game-*.png
 	@$(SILENT) GAME=reference $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=garden $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
 	$(SILENT) GAME=keys $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & \
-	for run in menu today back; do $(SILENT) GAME=$$run $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & done; wait
-	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt $(BUILD)/game-today.txt $(BUILD)/game-back.txt
+	for run in frost menu today back; do $(SILENT) GAME=$$run $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/game.tcl & done; wait
+	@cat $(BUILD)/game-reference.txt $(BUILD)/game-garden.txt $(BUILD)/game-frost.txt $(BUILD)/game-keys.txt $(BUILD)/game-menu.txt $(BUILD)/game-today.txt $(BUILD)/game-back.txt
 	@grep -q "^$(REFERENCE)$$" $(BUILD)/game-reference.txt
 	@grep -q "^$(GARDEN)$$" $(BUILD)/game-garden.txt
-	@for run in reference garden keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
+	@grep -q "^$(FROST)$$" $(BUILD)/game-frost.txt || { echo "the frost of a new season is not drawn" >&2; exit 1; }
+	@for run in reference garden frost keys; do for line in "cells wrong on the screen: 0; VRAM accesses too fast: 0" \
 		"sprites changed inside the picture: 0" "lists of sprites without their end: 0"; do grep -qx "$$line" $(BUILD)/game-$$run.txt || \
 		{ echo "game-$$run.txt has not: $$line" >&2; exit 1; }; done; done
 	@for run in menu today back; do grep -q "^$$run on .*: 0 steps wrong; VRAM accesses too fast: 0$$" $(BUILD)/game-$$run.txt || exit 1; done
 	@grep -qx "$(TODAY)" $(BUILD)/game-today.txt
 
+# The script must come to its end, and have tried every key of the keymap.
 keys-check: game
 	@$(SILENT) $(OPENMSX) -machine $(MACHINE) -carta $(GAME).rom -romtype ASCII16 -script tools/controls.tcl
 	@cat $(BUILD)/controls.txt
-	@tail -1 $(BUILD)/controls.txt | grep -q ", 0 wrong$$"
+	@tail -1 $(BUILD)/controls.txt | grep -q "^[1-9][0-9]* keys and contacts tried, 0 wrong$$"
+	@awk 'NR == FNR { sub(/:$$/, "", $$4); if ($$1 == "ok") tried[$$2, $$4] = 1; next } \
+	  { keys++; if (!(($$4, $$2) in tried)) { print $$4 " to " $$2 " was not tried"; missing = 1 } } \
+	  END { if (!keys) print "no keys to try"; exit missing || !keys }' $(BUILD)/controls.txt $(BUILD)/assets/keys.txt >&2
 
 keep-check: game
 	@mkdir -p $(BUILD)/shots
@@ -189,7 +205,13 @@ core-check: core
 
 poc: $(ROM)
 
-$(ASSETS) &: $(SEASONS:%=$(ART)/garden-%.jpeg) $(SEASONS:%=$(CELLS)/blossoms-%.png) $(wildcard ../crates/hirahira_assets/src/msx/*.rs)
+# What the converter is made of: its crate, but for the websites' part, those it uses, the fonts, and the versions
+# of the libraries.
+CONVERTER := $(shell find $(patsubst %,../crates/hirahira_%,assets audio controls core game garden) \
+	\( -name examples -o -path '*/hirahira_assets/src/site*' \) -prune -o \( -name '*.rs' -o -name Cargo.toml \) -print) \
+	../assets/fonts/EBGaramond-wght.ttf ../assets/fonts/loader-glyphs.txt ../Cargo.toml ../Cargo.lock
+
+$(ASSETS) &: $(SEASONS:%=$(ART)/garden-%.jpeg) $(SEASONS:%=$(CELLS)/blossoms-%.png) $(CONVERTER)
 	cargo run -q --release --locked -p hirahira_assets -- msx $(ART) $(CELLS) $(BUILD)/assets
 
 $(BUILD)/%.rel: poc/%.s

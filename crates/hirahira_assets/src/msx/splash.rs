@@ -224,6 +224,8 @@ mod tests {
         for step in path.chunks(STEP).filter(|step| step[0] != 0) {
             let (left, top) = (usize::from(step[0]), usize::from(step[1]));
             assert!(left + STAMP <= TEXTS[1][0] && top + STAMP <= HEIGHT, "{left}, {top}");
+            // A petal comes to it from 20 lines above (msx/hirahira-msx/src/splash.rs).
+            assert!(top >= 20, "{left}, {top} is too high for its petal");
             assert!(
                 left + STAMP <= x || left >= x + width || top + STAMP <= y || top >= y + height,
                 "{left}, {top} is over the title"
