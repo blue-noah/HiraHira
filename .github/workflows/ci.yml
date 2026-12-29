@@ -185,7 +185,8 @@ jobs:
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
   # No surviving or timed-out mutants in the core (ADR 0005). The mutants are split into four
-  # shards that run at once; each shard first tests the core without mutants.
+  # shards that run at once; each shard first tests the core without mutants, then tries two mutants
+  # at a time: one keeps about a CPU and a half busy, and the runner has four.
   mutants-core:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -208,7 +209,7 @@ jobs:
         with:
           tool: cargo-mutants
       - name: Mutation testing
-        run: cargo mutants --package hirahira_core --no-shuffle --shard ${{ matrix.shard }}/4
+        run: cargo mutants --package hirahira_core --no-shuffle --jobs 2 --shard ${{ matrix.shard }}/4
 
   # The macOS app: lint, tests and a release build of the binary (ADR 0001).
   macos:
@@ -400,6 +401,8 @@ jobs:
       # The emulator of the player: the release the amiga job installs, and the commit of its tag.
       COPPERLINE: "1.4.0"
       COPPERLINE_COMMIT: 730b0d0b3293a80870d5fd07b849055ee673960a
+      # The commit of Copperline's website that holds the web build of that release.
+      COPPERLINE_WEB_COMMIT: 62b02cde7e428c203549f782f139a78422395089
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -431,50 +434,54 @@ jobs:
         # The crunch of the executable runs hirahira-assets, built with the workspace's toolchain;
         # the game itself builds with the nightly of amiga/hirahira-amiga.
         run: rustup toolchain install 1.97.1 --profile minimal
-      - name: The reference game
-        # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
-        # only if its fingerprint is the Mac's. The game is linked in two images: the amiga-gcc
-        # one pinned by digest, as in the amiga job, and our own toolchain image, built from
-        # amiga/rust-probe/Containerfile. docker build reads only a Dockerfile, podman build a
-        # Containerfile too: so podman, which the runner has, rootless.
-        run: >-
-          make -C amiga game-demo CONTAINER=podman LLC="$LLC"
-          COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun"
-      - name: The disks
+      - name: Rust cache
+        # The crates hirahira-assets needs, which crunches the game and writes the pages.
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # A pull request cannot read another pull request's cache: save it only on main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The game and its disks
+        # The game is linked in two images: the amiga-gcc one pinned by digest, as in the amiga job,
+        # and our own toolchain image, built from amiga/rust-probe/Containerfile. docker build reads
+        # only a Dockerfile, podman build a Containerfile too: so podman, which the runner has,
+        # rootless.
         run: make -C amiga adf CONTAINER=podman LLC="$LLC"
+      - name: The reference game starts
+        # It lasts about six minutes and keeps one CPU busy: it plays beside the next steps, and
+        # the step "The reference game" waits for its end. From here on nothing writes in the
+        # game's folder.
+        run: |
+          (
+            status=0
+            make -C amiga play-demo COPPERLINE="$RUNNER_TEMP/squashfs-root/AppRun" || status=$?
+            echo "$status" > "$RUNNER_TEMP/reference-game.status"
+          ) > "$RUNNER_TEMP/reference-game.log" 2>&1 < /dev/null &
       - name: Copperline's source
         run: |
           git clone -q --depth 1 --branch "v$COPPERLINE" https://github.com/CopperlineHQ/Copperline.git "$RUNNER_TEMP/copperline"
           test "$(git -C "$RUNNER_TEMP/copperline" rev-parse HEAD)" = "$COPPERLINE_COMMIT"
-      - name: Copperline's build from the cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/copperline/target
-          key: copperline-web-${{ env.COPPERLINE_COMMIT }}-1.97.1
-      - name: Install wasm-bindgen
-        # The version Copperline pins in crates/copperline-web/Cargo.toml.
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
-        with:
-          tool: wasm-bindgen@0.2.130
-      - name: Install wasm-opt
+      - name: Copperline for the web
+        # The official build of the release, which Copperline's CI makes from the tag and publishes
+        # on its website: verified, like the AppImage. A new release changes the two commits and
+        # these checksums.
         env:
-          BINARYEN: version_134.a
-          SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+          GLUE_SHA256: 662646416b50462ef2eea5dc9d15a997d6814d0daa30edc6819a410396af5548
+          WASM_SHA256: 922b99f6efc73c5a6e6e960c1e4cb0e0d9eb79aa3b6783b6ebc0c6b4feb67ddb
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/binaryen.tar.gz" \
-            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+          pkg=$RUNNER_TEMP/copperline/crates/copperline-web/pkg
+          mkdir -p "$pkg"
+          for file in copperline_web.js copperline_web_bg.wasm; do
+            curl -sSfL --retry 3 -o "$pkg/$file" \
+              "https://raw.githubusercontent.com/CopperlineHQ/copperline.github.io/$COPPERLINE_WEB_COMMIT/try/pkg/$file"
+          done
+          echo "$GLUE_SHA256  $pkg/copperline_web.js" | sha256sum --check
+          echo "$WASM_SHA256  $pkg/copperline_web_bg.wasm" | sha256sum --check
       - name: Install Zola
         uses: ./.github/actions/zola
       - name: The site, with the disks and the player
         env:
-          # Copperline has no toolchain file: it builds with ours, which has the wasm target.
-          RUSTUP_TOOLCHAIN: "1.97.1"
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
-          scripts/build-amiga-site.sh amiga/build "$RUNNER_TEMP/copperline"
+          COPPERLINE_BUILT: "1"
+        run: scripts/build-amiga-site.sh amiga/build "$RUNNER_TEMP/copperline"
       - name: Check the player
         # Copperline's own check of a packed page, with Node alone: Start boots the machine, and
         # after 45 emulated seconds the picture must have colours. The loader, Hana-fubuki (ADR
@@ -488,6 +495,14 @@ jobs:
           npm ci --prefix web/smoke --no-audit --no-fund
           npx --prefix web/smoke playwright install --with-deps --only-shell chromium
           node web/smoke/offline-player.mjs web/amiga-dist
+      - name: The reference game
+        # Without a window, with the AROS ROM: the game plays the reference game and exits with 0
+        # only if its fingerprint is the Mac's. Nothing is uploaded before it.
+        timeout-minutes: 20
+        run: |
+          until [[ -f $RUNNER_TEMP/reference-game.status ]]; do sleep 1; done
+          cat "$RUNNER_TEMP/reference-game.log"
+          exit "$(cat "$RUNNER_TEMP/reference-game.status")"
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
