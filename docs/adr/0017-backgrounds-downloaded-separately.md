@@ -34,7 +34,7 @@ The game must not have an image decoder (ADR 0006), but the browser already has 
 
   The order is the same for everyone and is tested, in `hang_in_order`: first the season the game starts with, then the following ones of the arena, in the order in which the player meets them. On macOS, with `hang_everything`, the paintings of the other arenas follow; in the browser those of an arena are downloaded when it is chosen (ADR 0022). The paintings are downloaded one at a time. A painting that does not arrive goes to the console and does not stop the others.
 - **The game starts immediately.** In the browser the renderer is ready without backgrounds and the event loop starts; the paintings arrive later, as user events, and the renderer hangs them (`Renderer::hang`).
-- **While a painting is missing**, the average colour of the season stands in its place: the average of the painting's pixels. A test checks that it matches the QOI files.
+- **While a painting is missing**, and until a download that failed is tried again and succeeds (since 31 December 2026: after 2 seconds and then ever more rarely, for about half an hour), the average colour of the season stands in its place: the average of the painting's pixels. A test checks that it matches the QOI files.
   - A painting that arrives while its colour is showing fades in over the colour in 0.8 seconds, with a soft curve.
   - A painting that arrives before its season is shown appears immediately, as on macOS.
   - Colour and painting blend as a single layer. During a season change the blend stays the usual one.
