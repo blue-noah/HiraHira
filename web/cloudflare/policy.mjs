@@ -16,8 +16,8 @@ const LONGEST_LINE = 2000;
 
 /// The fingerprints of the scripts inside a page. Data, such as JSON-LD, do not run and need none.
 export function fingerprints(html) {
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
-    .filter(([, attributes, code]) => code.trim() && !/application\/ld\+json/.test(attributes))
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)]
+    .filter(([, attributes, code]) => code.trim() && !/application\/ld\+json/i.test(attributes))
     .map(([, , code]) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
 }
 
