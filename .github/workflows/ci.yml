@@ -170,7 +170,7 @@ jobs:
         run: cargo clippy --workspace --exclude hirahira --all-targets --locked -- -D warnings
       - name: Install cargo-deny
         if: env.DEPS == 'true'
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-deny
       - name: Licenses, advisories, bans, sources
@@ -196,7 +196,7 @@ jobs:
         # cpal uses ALSA on Linux.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov
       - name: Tests with coverage gate
@@ -226,7 +226,7 @@ jobs:
           # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 0 }}
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-mutants
       - name: Mutation testing
@@ -268,9 +268,9 @@ jobs:
           # A pull request cannot read another pull request's cache: save it only on main.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install wasm-bindgen
-        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
-          tool: wasm-bindgen@0.2.130
+          tool: wasm-bindgen@0.2.131
       - name: Install wasm-opt
         # binaryen is not among install-action's tools: the official release, verified.
         env:
