@@ -183,6 +183,8 @@ struct Typing {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scores {
     tables: HighScores,
+    /// The tables as they were last read from where they are kept.
+    stored: HighScores,
     open: bool,
     /// Unrolled from the title screen, not for a season.
     browsing: bool,
@@ -203,8 +205,9 @@ pub struct Scores {
 impl Scores {
     /// The scroll, rolled up, with these tables.
     #[must_use]
-    pub const fn new(tables: HighScores) -> Self {
+    pub fn new(tables: HighScores) -> Self {
         Self {
+            stored: tables.clone(),
             tables,
             open: false,
             browsing: false,
@@ -223,6 +226,27 @@ impl Scores {
     #[must_use]
     pub const fn tables(&self) -> &HighScores {
         &self.tables
+    }
+
+    /// The tables where they are kept are now `stored`: another tab may have written in them, and what
+    /// it wrote enters these, beside what has changed here ([`HighScores::joined`]). To be called
+    /// before looking for a place in them and before saving.
+    pub fn meet(&mut self, stored: HighScores) {
+        let written =
+            self.written.and_then(|row| self.tables.table(self.blossoms).entries().get(row).copied());
+        self.tables = self.tables.joined(&self.stored, &stored);
+        self.stored = stored;
+        let table = self.tables.table(self.blossoms);
+        self.written = written.and_then(|entry| table.entries().iter().rposition(|row| *row == entry));
+        if let Some(typing) = &mut self.typing {
+            typing.rank = table.rank(typing.points).unwrap_or(ROWS - 1);
+        }
+    }
+
+    /// The tables have been saved, and what is kept is now `stored`: as read again, because saving
+    /// can fail.
+    pub fn kept(&mut self, stored: HighScores) {
+        self.stored = stored;
     }
 
     /// It is the day `date`: see [`HighScores::turn_to`].

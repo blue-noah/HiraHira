@@ -82,6 +82,30 @@ impl Table {
         self.entries.truncate(ROWS);
         Some(place)
     }
+
+    /// The rows of this table that `other` has not, one by one: a row written twice counts twice.
+    fn beyond(&self, other: &Self) -> Vec<Entry> {
+        let mut rest = other.entries.clone();
+        let mut beyond = Vec::new();
+        for entry in &self.entries {
+            match rest.iter().position(|row| row == entry) {
+                Some(place) => drop(rest.remove(place)),
+                None => beyond.push(*entry),
+            }
+        }
+        beyond
+    }
+
+    /// The `stored` table with what has changed here since it was `base`.
+    fn joined(&self, base: &Self, stored: &Self) -> Self {
+        let mut entries = stored.beyond(&Self { entries: base.beyond(self) });
+        entries.truncate(ROWS);
+        let mut joined = Self { entries };
+        for entry in self.beyond(base) {
+            joined.insert(entry);
+        }
+        joined
+    }
 }
 
 /// The tables: that of today's garden, [`HighScores::TODAY`], then those of every number of blossoms,
@@ -111,6 +135,29 @@ impl HighScores {
             self.day = Some(date);
             *self.table_mut(Self::TODAY) = Table::default();
         }
+    }
+
+    /// The tables as they are `stored` now, with what has changed here since they were `base`: another
+    /// tab, or another window, may have written in them meanwhile, and its rows stay. If the table of
+    /// today's garden has begun again on one side only, that side is right; if on both and on two
+    /// days, the later one.
+    #[must_use]
+    pub fn joined(&self, base: &Self, stored: &Self) -> Self {
+        let mut joined = stored.clone();
+        for blossoms in Settings::FEWEST..=Settings::MOST {
+            *joined.table_mut(blossoms) =
+                self.table(blossoms).joined(base.table(blossoms), stored.table(blossoms));
+        }
+        let today = self.table(Self::TODAY);
+        if self.day == stored.day {
+            let begun = Table::default();
+            let base = if base.day == self.day { base.table(Self::TODAY) } else { &begun };
+            *joined.table_mut(Self::TODAY) = today.joined(base, stored.table(Self::TODAY));
+        } else if stored.day == base.day || (self.day != base.day && order(self.day) > order(stored.day)) {
+            joined.day = self.day;
+            *joined.table_mut(Self::TODAY) = today.clone();
+        }
+        joined
     }
 
     /// The table for this number of blossoms; outside the range, the nearest one.
@@ -212,6 +259,11 @@ fn date(text: &str) -> Option<Date> {
     Some(Date { year: year.parse().ok()?, month: month.parse().ok()?, day: day.parse().ok()? })
 }
 
+/// What puts the days in order; no day comes before them all.
+fn order(day: Option<Date>) -> Option<(i32, u8, u8)> {
+    day.map(|Date { year, month, day }| (year, month, day))
+}
+
 /// The position of the table for `blossoms`, clamped to the range.
 fn index(blossoms: u8) -> usize {
     usize::from(blossoms.clamp(HighScores::TODAY, Settings::MOST) - HighScores::TODAY)
@@ -299,6 +351,79 @@ mod tests {
         assert_eq!(Initials::new("ABCD"), None);
         assert_eq!(Initials::new("abc"), None);
         assert_eq!(Initials::new("A1C"), None);
+    }
+
+    /// Tables with the rows of `scores` in the table for `blossoms`.
+    fn tables(blossoms: u8, scores: &[u32]) -> HighScores {
+        let mut tables = HighScores::default();
+        *tables.table_mut(blossoms) = table(scores);
+        tables
+    }
+
+    fn scores_of(table: &Table) -> Vec<u32> {
+        table.entries().iter().map(|entry| entry.score).collect()
+    }
+
+    #[test]
+    fn what_two_tabs_write_stays_in_the_tables() {
+        let base = tables(4, &[300, 100]);
+        let (mine, stored) = (tables(4, &[300, 200, 100]), tables(4, &[400, 300, 100]));
+        assert_eq!(scores_of(mine.joined(&base, &stored).table(4)), [400, 300, 200, 100]);
+        // The same row twice is two seasons.
+        let twice = tables(4, &[300, 300, 100]);
+        assert_eq!(scores_of(twice.joined(&base, &twice).table(4)), [300, 300, 300, 100]);
+        // With nothing new here the tables are those stored, even emptied; with nothing stored, what
+        // is new here stays.
+        assert_eq!(base.joined(&base, &stored), stored);
+        assert_eq!(base.joined(&base, &HighScores::default()), HighScores::default());
+        assert_eq!(scores_of(mine.joined(&base, &HighScores::default()).table(4)), [200]);
+    }
+
+    #[test]
+    fn a_row_replaced_here_is_replaced_where_the_tables_are_kept() {
+        let mut stored = tables(4, &[300]);
+        stored.table_mut(4).insert(row("BOB", 250));
+        let base = tables(4, &[300, 200]);
+        stored.table_mut(4).insert(row("AAA", 200));
+        let mut mine = tables(4, &[300]);
+        mine.table_mut(4).insert(row("ZOE", 200));
+        let joined = mine.joined(&base, &stored);
+        let names: Vec<_> = joined.table(4).entries().iter().map(|entry| entry.initials.as_str()).collect();
+        assert_eq!(names, ["AAA", "BOB", "ZOE"]);
+    }
+
+    #[test]
+    fn two_full_tables_give_the_ten_best() {
+        let base = HighScores::default();
+        let (odd, even): (Vec<u32>, Vec<u32>) = (1..=20).partition(|score| score % 2 == 1);
+        let joined = tables(4, &odd).joined(&base, &tables(4, &even));
+        assert_eq!(scores_of(joined.table(4)), (11..=20).rev().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_table_of_the_day_is_of_who_has_seen_the_day_turn() {
+        let on = |day: Option<u8>, scores: &[u32]| {
+            let mut tables = tables(HighScores::TODAY, scores);
+            tables.day = day.map(|day| Date { year: 2026, month: 12, day });
+            tables
+        };
+        let today = |mine: &HighScores, base: &HighScores, stored: &HighScores| {
+            let joined = mine.joined(base, stored);
+            (joined.day.map(|date| date.day), scores_of(joined.table(HighScores::TODAY)))
+        };
+        let base = on(Some(30), &[10]);
+        assert_eq!(
+            today(&on(Some(30), &[20, 10]), &base, &on(Some(30), &[30, 10])),
+            (Some(30), vec![30, 20, 10])
+        );
+        // Both have turned to the same day, only this one, only the other.
+        assert_eq!(today(&on(Some(31), &[5]), &base, &on(Some(31), &[7])), (Some(31), vec![7, 5]));
+        assert_eq!(today(&on(Some(31), &[5]), &base, &on(Some(30), &[30, 10])), (Some(31), vec![5]));
+        assert_eq!(today(&base, &base, &on(Some(31), &[7])), (Some(31), vec![7]));
+        // On two days, from a base with none: the later one, whoever has it.
+        let none = on(None, &[]);
+        assert_eq!(today(&on(Some(31), &[5]), &none, &on(Some(30), &[7])), (Some(31), vec![5]));
+        assert_eq!(today(&on(Some(30), &[5]), &none, &on(Some(31), &[7])), (Some(31), vec![7]));
     }
 
     #[test]
