@@ -10,6 +10,8 @@
 //! first band in the system palette, with `LoadRGB32`; the band sets, the bloom and the sprite
 //! banks in the `UCopList` ([`crate::copper`]). The fades scale them all together.
 
+mod measures;
+
 use core::hash::Hash;
 
 use hirahira_amiga_core::{
@@ -23,9 +25,8 @@ use crate::blitter::{self, Blit, Buffers, Cookie, Image, Source, Spot, Square, S
 use crate::bloom;
 use crate::chipset;
 use crate::controls::{Controls, Frames, Joystick, Pace, Pad, REPORT};
-use crate::copper::{self, Program};
-use crate::copper::{Group, Words};
-use crate::debug::{self as overlay, Mode, Overlay, PARTS, Part as Cost, Sample, State};
+use crate::copper::{self, Group, Program, Words};
+use crate::debug::{self as overlay, Mode, Overlay, Sample, State};
 use crate::display::{self, CHANNELS, Chains, Display, PAIR, PETALS, Palette, Recolour};
 use crate::extras::Quiet;
 use crate::field::{self, CELL_PIXELS, CELL_WORDS, COLUMNS, GAME_CELLS, SIDE, Stack, Wind};
@@ -52,7 +53,7 @@ use crate::sprites::{
     self as sprite, BANK, Bank, Chain, Content, Distances, IMAGE_BYTES, IMAGE_WORDS, Indexed, Origin,
     Placement, SPARE, Shape, Shown, Strip, Write, fill_image, image_word, single_colours, visible,
 };
-use crate::start::{Host, RETURN_ERROR, RETURN_FAIL, RETURN_OK, SAVE, STACK, Start, stack, today};
+use crate::start::{Host, RETURN_ERROR, RETURN_FAIL, RETURN_OK, SAVE, Start, stack, today};
 use crate::stems::{self, SIDES, STAGES, Side};
 use crate::stick::{Act, Stick};
 use crate::sway::{self, Slots};
@@ -65,6 +66,8 @@ use crate::sys::{Ptr, debug, exec, offsets, peek16, peek32};
 use crate::today::Play;
 use crate::trace;
 use crate::unpack::{unpack, unpack_rows};
+
+use measures::{Merges, Points, Round, Stamps, Stats, mark, memory_report, micros};
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
@@ -942,164 +945,6 @@ impl SwayChoice {
     }
 }
 
-/// How the pair took its colours, in prepared fields, and how many pairs had the merged bank: the
-/// fallback, the only moment when colours are chosen during the game.
-#[derive(Clone, Copy, Debug, Default)]
-struct Merges {
-    /// Pairs of two different kinds, for which the merged bank was chosen.
-    pairs: u32,
-    /// Fields with the pair.
-    fields: u32,
-    /// Fields with two banks, and those with a mid-line switch.
-    split: u32,
-    mid_line: u32,
-    /// Fields with the merged bank, because in a line two different flowers left no point.
-    merged: u32,
-    /// Fields in which the merged bank was needed but its colours had not arrived yet: the line
-    /// without a point stays with the left flower.
-    early: u32,
-    /// The lines without a point, in all.
-    blind: u32,
-    /// Fields in which, by the timing count, the copper is late for at least one switch, and the switches.
-    /// The switches in the blocks, in all and at most in one field.
-    blocks: u32,
-    most: u32,
-}
-
-/// The field counts, for measuring the speed.
-#[derive(Default)]
-struct Stats {
-    /// The loading of the last painting: unpacking and conversion to planes together, then the copy
-    /// into the other buffer, in µs.
-    unpack: u32,
-    c2p: u32,
-    /// The UCopList instructions that differ from the program.
-    copper_wrong: u32,
-    /// The measures per moment of the game: calm, bloom, petals, season change.
-    moments: [Moment; 4],
-    /// The work of the calm loops, in milliseconds, those that draw and those that do not: for the
-    /// median and the 90th percentile.
-    calm_rounds: [[u32; ROUND_MS]; 2],
-    /// The bare machine's bookkeeping.
-    bare: BareStats,
-    /// The most petals in flight at once.
-    petals_most: usize,
-    /// The service ema: drawing a page when it opens, and its values twice a second, in µs.
-    tablet_open: Part,
-    tablet_update: Part,
-}
-
-/// The bare machine's bookkeeping ([`crate::bare`]).
-#[derive(Clone, Copy, Default)]
-struct BareStats {
-    /// The loops played with the machine taken, per moment.
-    loops: [u32; 4],
-    /// When the reads that follow a painting started, in EClock ticks, until they are over; then
-    /// how long they took, in ms: the most and the sum, and how many.
-    reads_from: Option<u32>,
-    reads_most: u32,
-    reads_total: u32,
-    reads: u32,
-}
-
-/// One loop, in µs, for the report on the console: the parts as they were before the service ema
-/// (ADR 0035), so that the measures can be compared with those of before.
-#[derive(Clone, Copy)]
-struct Round {
-    /// The whole work, from the vertical blank.
-    work: u32,
-    /// The game's ticks, with the chains put in place.
-    ticks: u32,
-    /// The drawing, in the loops that draw.
-    draw: Option<u32>,
-    /// The colours and the buffer swap, in the loops that draw.
-    colours: u32,
-    /// The sprites.
-    sprites: u32,
-    /// The wait for the blits, the sound and the sway frames, in the loops that draw.
-    blits: Option<u32>,
-    /// The fields that passed without a loop, by the core's count.
-    skipped: u32,
-    /// The sprites that reached Chip RAM late.
-    late: bool,
-}
-
-impl Round {
-    /// The loop between `points`, which drew if `drawing`, after `skipped` fields without a loop,
-    /// with the sprites `late` or not.
-    fn of(points: &Points, drawing: bool, (skipped, late): (u32, bool), frequency: u32) -> Self {
-        let micros = |from: u32, to: u32| micros(to.wrapping_sub(from), frequency);
-        Self {
-            work: micros(points.begin, points.end),
-            ticks: micros(points.begin, points.ticked),
-            draw: drawing.then(|| micros(points.ticked, points.drawn)),
-            colours: micros(points.drawn, points.coloured),
-            sprites: micros(points.coloured, points.prepared),
-            blits: drawing.then(|| micros(points.prepared, points.end)),
-            skipped,
-            late,
-        }
-    }
-}
-
-/// The EClock at the edges of the parts of a loop, beside those the loop takes anyway
-/// ([`Points`]): taken only while the service ema is open.
-#[derive(Clone, Copy, Default)]
-struct Stamps {
-    /// The chains in Chip RAM, Paula's registers written, the core's ticks done, the buffers
-    /// swapped, the sound moved on.
-    committed: u32,
-    written: u32,
-    ticked: u32,
-    swapped: u32,
-    sounded: u32,
-}
-
-/// The EClock at the edges the loop takes anyway.
-#[derive(Clone, Copy)]
-struct Points {
-    begin: u32,
-    ticked: u32,
-    drawn: u32,
-    coloured: u32,
-    prepared: u32,
-    end: u32,
-}
-
-impl Stamps {
-    /// The loop for the service ema, every part in every loop: the chains, the banks, the next
-    /// chains and the sway frames are the sprites; Paula's registers and the engine the sound; the
-    /// drawing has its waits for the buffer and the blitter, and at the season change the new
-    /// painting.
-    fn parts(&self, points: &Points, frequency: u32, copies: u32, late: bool) -> Sample {
-        let span = |from: u32, to: u32| to.wrapping_sub(from);
-        let mut parts = [0; PARTS];
-        parts[Cost::Game as usize] = span(self.written, self.ticked);
-        parts[Cost::Sprites as usize] = span(points.begin, self.committed)
-            + span(self.ticked, points.ticked)
-            + span(points.coloured, points.prepared)
-            + span(self.sounded, points.end);
-        parts[Cost::Sound as usize] = span(self.committed, self.written) + span(self.swapped, self.sounded);
-        parts[Cost::Draw as usize] = span(points.ticked, points.drawn) + span(points.prepared, self.swapped);
-        parts[Cost::Colours as usize] = span(points.drawn, points.coloured);
-        Sample {
-            work: micros(span(points.begin, points.end), frequency),
-            parts: parts.map(|ticks| micros(ticks, frequency)),
-            late,
-            copies,
-        }
-    }
-}
-
-/// The EClock of `timer`, if `measuring`: the parts of the service ema cost nothing while it is
-/// closed.
-fn mark(timer: Option<Timer>, measuring: bool) -> u32 {
-    match timer {
-        Some(timer) if measuring => timer.read_e_clock().0,
-        _ => 0,
-    }
-}
-
 /// The ms after the start of a loop by which the service ema has finished drawing: the field lasts
 /// 20.
 const TABLET_UNTIL: u32 = 18;
@@ -1107,70 +952,6 @@ const TABLET_UNTIL: u32 = 18;
 /// is open: with AROS on the stock A1200 about 137 KB are left then, 45 KB before the loader's
 /// pictures moved into `HiraHira.dat`.
 const WORDS_SPARE: u32 = 32 * 1024;
-
-/// The milliseconds of the histogram of the loops: the last one holds those above.
-const ROUND_MS: usize = 32;
-
-/// The millisecond under which `share` thousandths of the loops of histogram `rounds` fall.
-#[inline(never)]
-#[optimize(size)]
-fn percentile(rounds: &[u32], share: u32) -> u32 {
-    let total: u32 = rounds.iter().sum();
-    let mut seen = 0;
-    for (ms, count) in rounds.iter().enumerate() {
-        seen += count;
-        if seen * 1000 >= total * share {
-            return u32::try_from(ms).unwrap_or(0);
-        }
-    }
-    0
-}
-
-/// The measures of a moment of the game, loop by loop.
-#[derive(Clone, Copy, Default)]
-struct Moment {
-    /// The loop runs: one per field, if none is skipped.
-    fields: u32,
-    /// The fields that passed without a loop.
-    skipped: u32,
-    /// The fields in which the sprites reached Chip RAM after the dummy line.
-    late: u32,
-    /// The chains prepared for the wrong parity, redone in a hurry.
-    reprepared: u32,
-    /// The chains prepared for the wrong parity, shown as they are because there was no time to
-    /// redo them before the sprites start.
-    crossed: u32,
-    /// The work of a loop, after the vertical blank; then its parts, in µs.
-    work: Part,
-    ticks: Part,
-    draw: Part,
-    colours: Part,
-    sprites: Part,
-    /// The wait for the frame's blits, before the buffer swap.
-    blits: Part,
-}
-
-/// The time of one part of the work, in µs.
-#[derive(Clone, Copy, Default)]
-struct Part {
-    total: u32,
-    max: u32,
-    count: u32,
-}
-
-impl Part {
-    fn average(&self) -> u32 {
-        self.total / self.count.max(1)
-    }
-}
-
-impl Part {
-    fn add(&mut self, micros: u32) {
-        self.total = self.total.saturating_add(micros);
-        self.max = self.max.max(micros);
-        self.count += 1;
-    }
-}
 
 /// The whole game, in our own memory: the CLI stack stays small.
 #[allow(clippy::struct_excessive_bools, reason = "switches of the command line and states apart")]
@@ -1514,14 +1295,6 @@ fn wait_field(display: &mut Display) {
     display.wait_field();
 }
 
-/// The free Chip RAM and the largest block, on the emulator's console.
-fn memory_report(format: &'static [u8]) {
-    debug::print(
-        format,
-        &[exec::avail_mem(exec::MEMF_CHIP), exec::avail_mem(exec::MEMF_CHIP | exec::MEMF_LARGEST)],
-    );
-}
-
 /// Writes them, with no requester if the disk is protected or full: then they last until the game is
 /// left.
 #[optimize(size)]
@@ -1742,13 +1515,6 @@ const fn frame_row(frame: Frame) -> usize {
     }
 }
 
-/// The millionths of a second of `ticks` of the EClock at `frequency`: thousandths and remainder
-/// apart, because multiplying by a thousand first overflowed after six seconds.
-fn micros(ticks: u32, frequency: u32) -> u32 {
-    let per_milli = (frequency / 1000).max(1);
-    (ticks / per_milli).saturating_mul(1000) + ticks % per_milli * 1000 / per_milli
-}
-
 impl World {
     #[optimize(size)]
     fn play(&mut self, intuition: Intuition, joystick: Option<LowLevel>, say: &dyn Fn(&[u8])) -> i32 {
@@ -1927,24 +1693,6 @@ impl World {
         debug::print(b"bare: given back at %ld ms\n\0", &[self.micros(self.eclock()) / 1000]);
     }
 
-    /// The EClock, if `measuring`.
-    fn mark(&self, measuring: bool) -> u32 {
-        mark(self.timer, measuring)
-    }
-
-    fn eclock(&self) -> u32 {
-        self.timer.map_or(0, |timer| timer.read_e_clock().0)
-    }
-
-    /// The time, in ms from the EClock's start, on the emulator's console with `format`.
-    fn stamp(&self, format: &'static [u8]) {
-        debug::print(format, &[self.micros(self.eclock()) / 1000]);
-    }
-
-    fn micros(&self, ticks: u32) -> u32 {
-        micros(ticks, self.timer.map_or(709_379, |timer| timer.read_e_clock().1))
-    }
-
     /// The painting of season `shown`, with the screen dark: unpacked row by row into the ring,
     /// which is in the buffer on screen, black; each row converted straight to planes in the back
     /// buffer, then copied with the blitter into the other one. The blitter also copies the painting
@@ -2071,22 +1819,6 @@ impl World {
         if let Some(under) = &self.under {
             planes.card_planes(under.start(), false);
         }
-    }
-
-    /// If the reads that followed the painting are over: how long they took.
-    fn reads_over(&mut self) {
-        let Some(from) = self.stats.bare.reads_from else {
-            return;
-        };
-        if self.loader.reading() {
-            return;
-        }
-        let ms = self.micros(self.eclock().wrapping_sub(from)) / 1000;
-        let bare = &mut self.stats.bare;
-        bare.reads_from = None;
-        bare.reads_most = bare.reads_most.max(ms);
-        bare.reads_total = bare.reads_total.saturating_add(ms);
-        bare.reads += 1;
     }
 
     /// Looks for the extras of the second disk, after the first season of disk 1 has arrived, and
@@ -2673,32 +2405,6 @@ impl World {
         if self.colours.loads > 0 && !fading {
             display.load(&self.colours.palette);
             self.colours.loads -= 1;
-        }
-    }
-
-    /// The measures of a loop, in the game's moment, for the report.
-    fn record(&mut self, round: &Round, (reprepared, crossed): (bool, bool)) {
-        self.stats.bare.loops[self.moment() as usize] += u32::from(crate::bare::active());
-        let moment = &mut self.stats.moments[self.moment() as usize];
-        moment.fields += 1;
-        moment.skipped += round.skipped;
-        moment.late += u32::from(round.late);
-        moment.reprepared += u32::from(reprepared);
-        moment.crossed += u32::from(crossed);
-        moment.work.add(round.work);
-        moment.ticks.add(round.ticks);
-        if let Some(draw) = round.draw {
-            moment.draw.add(draw);
-            moment.colours.add(round.colours);
-        }
-        moment.sprites.add(round.sprites);
-        if self.moment() == overlay::Moment::Calm {
-            let ms = usize::try_from(round.work / 1000).unwrap_or(ROUND_MS).min(ROUND_MS - 1);
-            self.stats.calm_rounds[usize::from(round.draw.is_none())][ms] += 1;
-        }
-        let moment = &mut self.stats.moments[self.moment() as usize];
-        if let Some(blits) = round.blits {
-            moment.blits.add(blits);
         }
     }
 
@@ -4001,113 +3707,6 @@ impl World {
                 self.stats.tablet_open.add(micros(ticks, frequency));
             }
         }
-    }
-
-    /// The moment of the game, for the measures.
-    fn moment(&self) -> overlay::Moment {
-        if self.fade != Fade::Still {
-            overlay::Moment::Change
-        } else if self.bloom.is_some() || matches!(self.game.phase(), Phase::Clearing(_) | Phase::Sweeping) {
-            overlay::Moment::Bloom
-        } else if !self.petals.quiet() {
-            overlay::Moment::Petals
-        } else {
-            overlay::Moment::Calm
-        }
-    }
-
-    /// The speed measures, on the emulator's console.
-    #[inline(never)]
-    #[optimize(size)]
-    fn report(&self) {
-        if self.timer.is_none() {
-            return;
-        }
-        let stats = &self.stats;
-        let canvas = &*self.canvas;
-        debug::print(b"stack used %ld of %ld\n\0", &[stack::used(), STACK]);
-        debug::print(b"copper mismatches %ld\n\0", &[stats.copper_wrong]);
-        // The living colours: a colour clock is 281.94 ns.
-        let (fields, by, [written, deferred]) = crate::living::measures();
-        let nanos = |clocks: u32, count: u32| {
-            u32::try_from(u64::from(clocks) * 28_194 / 100 / u64::from(count.max(1))).unwrap_or(u32::MAX)
-        };
-        let all = by[0][1].saturating_add(by[1][1]);
-        debug::print(
-            b"living: fields %ld, %ld ns a field on average; sets written %ld, deferred %ld\n\0",
-            &[fields, nanos(all, fields), written, deferred],
-        );
-        for ([served, clocks, most], name) in by.into_iter().zip([
-            &b"living: by the interrupt %ld fields, %ld ns each on average, %ld ns at most\n\0"[..],
-            b"living: by the loop %ld fields, %ld ns each on average, %ld ns at most\n\0",
-        ]) {
-            debug::print(name, &[served, nanos(clocks, served), nanos(most, 1)]);
-        }
-        for (index, moment) in stats.moments.iter().enumerate() {
-            let name: &[u8] = match index {
-                0 => b"calm   %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
-                1 => b"bloom  %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
-                2 => b"petals %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
-                _ => b"change %ld fields, skipped %ld, late %ld, reprepared %ld, crossed %ld\n\0",
-            };
-            debug::print(
-                name,
-                &[moment.fields, moment.skipped, moment.late, moment.reprepared, moment.crossed],
-            );
-            debug::print(
-                b"  work avg %ld max %ld; ticks %ld %ld\n\0",
-                &[moment.work.average(), moment.work.max, moment.ticks.average(), moment.ticks.max],
-            );
-            debug::print(b"  blits %ld %ld\n\0", &[moment.blits.average(), moment.blits.max]);
-            debug::print(
-                b"  draw %ld %ld; colours %ld %ld; sprites %ld %ld\n\0",
-                &[
-                    moment.draw.average(),
-                    moment.draw.max,
-                    moment.colours.average(),
-                    moment.colours.max,
-                    moment.sprites.average(),
-                    moment.sprites.max,
-                ],
-            );
-        }
-        for (rounds, name) in stats.calm_rounds.iter().zip([
-            &b"calm loop that draws: %ld, median %ld ms, 90th percentile %ld, above 19 ms %ld per mille\n\0"[..],
-            b"calm loop that does not draw: %ld, median %ld ms, 90th percentile %ld, above 19 ms %ld per mille\n\0",
-        ]) {
-            let total: u32 = rounds.iter().sum();
-            let slow: u32 = rounds[19..].iter().sum();
-            let shares = [total, percentile(rounds, 500), percentile(rounds, 900), slow * 1000 / total.max(1)];
-            debug::print(name, &shares);
-        }
-        debug::print(
-            b"service ema: opened %ld times, in %ld us, at most %ld; bands %ld, drawn in %ld us, at most %ld\n\0",
-            &[
-                stats.tablet_open.count,
-                stats.tablet_open.average(),
-                stats.tablet_open.max,
-                stats.tablet_update.count,
-                stats.tablet_update.average(),
-                stats.tablet_update.max,
-            ],
-        );
-        debug::print(
-            b"petals: most in flight %ld\n\0",
-            &[u32::try_from(stats.petals_most).unwrap_or(u32::MAX)],
-        );
-        debug::print(
-            b"sway: frames unpacked %ld, flowers shown swaying %ld; pieces of the pair without a chain %ld\n\0",
-            &[canvas.swaying.unpacked, canvas.swaying.shown, canvas.direct],
-        );
-        let bare = &stats.bare;
-        debug::print(
-            b"bare: loops calm %ld, bloom %ld, petals %ld, change %ld; taken %ld\n\0",
-            &[bare.loops[0], bare.loops[1], bare.loops[2], bare.loops[3], crate::bare::taken()],
-        );
-        debug::print(
-            b"bare: reads after a painting %ld, average %ld ms, most %ld ms\n\0",
-            &[bare.reads, bare.reads_total / bare.reads.max(1), bare.reads_most],
-        );
     }
 }
 
