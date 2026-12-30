@@ -13,10 +13,8 @@ use crate::stems::{self, SIDES, STAGES, Side};
 use crate::sys::exec;
 use crate::unpack::unpack;
 
-use super::{
-    EMA_ROWS, EMA_WIDTH, FRAMES, FROST_COLUMN, FROST_KIND, KINDS, PLACES, RARE_COLUMN, RARE_FRAMES,
-    RARE_KIND, World,
-};
+use super::ema::{EMA_ROWS, EMA_WIDTH};
+use super::{FRAMES, FROST_COLUMN, FROST_KIND, KINDS, PLACES, RARE_COLUMN, RARE_FRAMES, RARE_KIND, World};
 
 /// The field images: the open and budding flowers of each place, the frost, the rare blossom in its
 /// frames, then every kind blown away by the wind, in the bloom colours.
