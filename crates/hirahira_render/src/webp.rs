@@ -22,7 +22,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
     let pixels = if decoder.has_alpha() {
         colours
     } else {
-        colours.chunks_exact(3).flat_map(|colour| [colour[0], colour[1], colour[2], 255]).collect()
+        colours.as_chunks::<3>().0.iter().flat_map(|colour| [colour[0], colour[1], colour[2], 255]).collect()
     };
     Ok(Image { width, height, pixels })
 }

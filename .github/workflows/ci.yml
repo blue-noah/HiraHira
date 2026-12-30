@@ -199,9 +199,16 @@ jobs:
         uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov
-      - name: Tests with coverage gate
+      - name: Tests with coverage
+        # The unit tests one at a time: the threads fight over the counters of the coverage, which they
+        # share, and together take many times as long as one after the other. The others start programs
+        # of their own, each with its counters, and go together.
+        run: |
+          RUST_TEST_THREADS=1 cargo llvm-cov --no-report --workspace --exclude hirahira --locked --lib --bins
+          cargo llvm-cov --no-report --workspace --exclude hirahira --locked --test '*'
+      - name: Coverage gate
         run: >-
-          cargo llvm-cov --workspace --exclude hirahira --locked
+          cargo llvm-cov report
           --ignore-filename-regex '(hirahira_render/src/gpu\.rs|hirahira_audio/src/speaker\.rs|/examples/)'
           --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
@@ -456,7 +463,7 @@ jobs:
       - name: The stable toolchain
         # The crunch of the executable runs hirahira-assets, built with the workspace's toolchain;
         # the game itself builds with the nightly of amiga/hirahira-amiga.
-        run: rustup toolchain install 1.97.1 --profile minimal
+        run: rustup toolchain install 1.101.0 --profile minimal
       - name: Rust cache
         # The crates hirahira-assets needs, which crunches the game and writes the pages.
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
