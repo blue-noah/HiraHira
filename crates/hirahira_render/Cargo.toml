@@ -17,9 +17,9 @@ wgpu = { version = "31.0.1", default-features = false, features = ["metal", "wgs
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "31.0.1", default-features = false, features = ["webgpu", "wgsl", "std"] }
 # The backgrounds decoded by the browser arrive as an ImageBitmap (ADR 0017).
-web-sys = { version = "0.3.107", features = ["ImageBitmap"] }
-js-sys = "0.3.107"
-wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.108", features = ["ImageBitmap"] }
+js-sys = "0.3.108"
+wasm-bindgen = "0.2.131"
 
 [target.'cfg(target_os = "android")'.dependencies]
 wgpu = { version = "31.0.1", default-features = false, features = ["vulkan", "wgsl", "std"] }

@@ -18,13 +18,13 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 # On the web: asynchronous start of the drawing and the browser's clock.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2.130"
+wasm-bindgen = "0.2.131"
 wasm-bindgen-futures = "0.4"
 web-time = "1"
 # The settings are remembered in the page's localStorage (ADR 0013); the backgrounds are downloaded
 # with fetch and the browser decodes them with createImageBitmap (ADR 0017); if the game stops, an
 # event tells the page (ADR 0023); quitting goes back to the landing page (ADR 0026).
-web-sys = { version = "0.3.107", features = [
+web-sys = { version = "0.3.108", features = [
   "Blob",
   "CustomEvent",
   "CustomEventInit",

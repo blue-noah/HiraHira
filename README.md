@@ -80,7 +80,7 @@ scripts/build-msx-site.sh msx/build/hirahira-game.rom <folder of the player>   #
 `./scripts/build-web.sh` prepares the game for the browser in `web/dist` (ADR 0009). It needs:
 
 - the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`);
-- `wasm-bindgen-cli` 0.2.130, the same version as in `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.130`);
+- `wasm-bindgen-cli` 0.2.131, the same version as in `Cargo.lock` (`cargo install wasm-bindgen-cli --version 0.2.131`);
 - optionally, binaryen's `wasm-opt` (`brew install binaryen`), which takes about 0.45 MB off the wasm. If it is missing, the script warns and the package works all the same, only heavier. With `HIRAHIRA_WASM_OPT=required`, as in CI, its absence is an error.
 
 The `web` profile optimises for size (`opt-level = "z"`). The wasm weighs about 0.55 MB, 0.21 MB with brotli: in the browser there is only WebGPU, without the WebGL 2 fallback (ADR 0023). The menu is written in EB Garamond, under the SIL Open Font License: the licence is in `assets/fonts/OFL.txt` and the package publishes it in `licenses/EBGaramond-OFL.txt` (ADR 0021). The backgrounds are not in the wasm: they are WebP files in `web/dist/backgrounds`, and the game downloads them after it has started, the one of the initial season first (ADR 0017).
