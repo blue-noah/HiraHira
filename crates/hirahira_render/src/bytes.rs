@@ -7,7 +7,7 @@
 pub fn put<const N: usize>(out: &mut Vec<u8>, floats: [f32; N]) {
     let start = out.len();
     out.resize(start + 4 * N, 0);
-    for (slot, value) in out[start..].chunks_exact_mut(4).zip(floats) {
+    for (slot, value) in out[start..].as_chunks_mut::<4>().0.iter_mut().zip(floats) {
         slot.copy_from_slice(&value.to_le_bytes());
     }
 }

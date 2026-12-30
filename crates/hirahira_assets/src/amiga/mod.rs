@@ -132,7 +132,7 @@ pub const FROST_FILTER: Filter = Filter::Lanczos3;
 /// A master is missing or is not as it should be.
 pub fn blossom_cells(masters: &Masters, backings: &[Backing]) -> Result<Vec<(String, [Cells; 2])>, Error> {
     let shrunk = masters.shrink(BLOSSOM_CELL, BLOSSOM_FILTER)?;
-    let frost_cell = shrunk.first().map(|(_, cells)| cells.frost()).unwrap_or_default();
+    let frost_cell = shrunk.first().map_or_default(|(_, cells)| cells.frost());
     let tones = frost::retouch(&frost_cell, BLOSSOM_CELL, &masters.manifest.frost);
     Ok(shrunk
         .into_iter()
