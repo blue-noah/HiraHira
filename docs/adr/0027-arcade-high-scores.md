@@ -31,7 +31,7 @@ Different rules give scores that do not compare: with two kinds of blossom, grou
 - **Where they are kept:**
   - on macOS, in `~/Library/Application Support/HiraHira/scores.toml`, beside `settings.toml`, in the same subset of TOML (ADR 0013): a version, and one array of `"ABC 1234"` per number of blossoms;
   - in the browser, in `localStorage` under `hirahira-scores`, beside the settings;
-  - they are saved as soon as the initials are written.
+  - they are saved as soon as the initials are written. Two tabs, or two windows, share them (since 31 December 2026): before looking for a place and before saving, the game reads them again and adds to them only what is new on its side.
 - **A damaged file never stops anyone from playing:** damaged rows are skipped and the good ones are put back in order; a file of another version, or one that is not even text, gives empty tables. A file that cannot be written is reported, and the game goes on.
 
 ## Alternatives considered
