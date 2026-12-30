@@ -30,6 +30,10 @@ pedantic = { level = "warn", priority = -1 }
 [profile.dev.package.hirahira_assets]
 opt-level = 2
 
+# The same for the synthesiser, whose tests listen to whole minutes of the garden.
+[profile.dev.package.hirahira_audio]
+opt-level = 2
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

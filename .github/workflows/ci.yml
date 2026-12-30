@@ -200,6 +200,10 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Tests with coverage gate
+        # One test at a time: the threads fight over the counters of the coverage, which they share, and
+        # together take many times as long as one after the other.
+        env:
+          RUST_TEST_THREADS: 1
         run: >-
           cargo llvm-cov --workspace --exclude hirahira --locked
           --ignore-filename-regex '(hirahira_render/src/gpu\.rs|hirahira_audio/src/speaker\.rs|/examples/)'
