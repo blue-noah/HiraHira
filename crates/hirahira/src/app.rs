@@ -285,6 +285,7 @@ impl App {
             Choice::Play => {}
             Choice::Today => {
                 let today = platform::today();
+                self.meet_scores();
                 self.scores.turn_to(today);
                 self.start(Session::today(today, self.season_today()));
             }
@@ -293,6 +294,7 @@ impl App {
                 self.keyboard.release_all();
             }
             Choice::Scores => {
+                self.meet_scores();
                 self.scores.turn_to(platform::today());
                 self.scores.browse(self.session.table());
                 self.keyboard.release_all();
@@ -352,9 +354,20 @@ impl App {
     /// The game may not come back from the background: the points of a season whose initials are being
     /// typed are saved with the letters as they are, and the player finds the scroll as it was.
     fn save_draft(&mut self) {
+        if self.scores.draft().is_some() {
+            self.meet_scores();
+        }
         if let Some(tables) = self.scores.draft() {
             self.store.save_scores(&tables);
+            self.scores.kept(self.store.load_scores());
         }
+    }
+
+    /// Another tab may have written in the tables since they were read: its rows enter them, and the
+    /// "HI" follows.
+    fn meet_scores(&mut self) {
+        self.scores.meet(self.store.load_scores());
+        self.session.set_best(self.scores.best(self.session.table()));
     }
 
     /// The GPU has gone: a new drawing is prepared on the one there is now, with its paintings, and
@@ -375,8 +388,9 @@ impl App {
 
     /// The tables have changed: they are saved, and the "HI" follows them.
     fn save_scores(&mut self) {
+        self.meet_scores();
         self.store.save_scores(self.scores.tables());
-        self.session.set_best(self.scores.best(self.session.table()));
+        self.scores.kept(self.store.load_scores());
     }
 
     /// The point of the paper of the scores under the pixel `position` of the window, in cells from
@@ -777,6 +791,9 @@ impl App {
             // The field has filled: if the season enters its table, the sweep waits for the initials,
             // and its gust with it (ADR 0027).
             let finished = self.session.finished_season();
+            if finished.is_some() {
+                self.meet_scores();
+            }
             let entered =
                 finished.is_some_and(|points| self.scores.season_over(self.session.table(), points));
             if entered {
