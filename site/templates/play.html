@@ -47,6 +47,15 @@
       document.getElementById("unsupported").hidden = false;
     }
 
+    // The game's files start to arrive while the browser looks for a GPU, instead of after.
+    function fetchAhead() {
+      for (const [rel, href] of [["modulepreload", "./hirahira.js"], ["preload", "./hirahira_bg.wasm"]]) {
+        const link = Object.assign(document.createElement("link"), { rel, href, crossOrigin: "anonymous" });
+        if (rel === "preload") Object.assign(link, { as: "fetch", type: "application/wasm" });
+        document.head.append(link);
+      }
+    }
+
     // A WebGPU adapter, or the reason there is none. Only its vendor and architecture go into the
     // anonymous statistics (ADR 0034), and `webgpu`, which counts the browsers that cannot play too
     // (ADR 0043).
@@ -54,6 +63,7 @@
     let webgpu = "missing";
     async function missingWebGpu() {
       if (!navigator.gpu) return "WebGPU is not available in this browser";
+      fetchAhead();
       try {
         const adapter = await navigator.gpu.requestAdapter({ powerPreference: "low-power" });
         gpuInfo = adapter?.info ?? null;
@@ -132,7 +142,7 @@
       unsupported(missing);
     } else {
       try {
-        // The game's code is fetched only when it can run: without WebGPU nothing is downloaded.
+        // Already on its way (fetchAhead): without WebGPU nothing is downloaded.
         const { default: init } = await import("./hirahira.js");
         await init();
         // The canvas created by the game receives the keys at once.

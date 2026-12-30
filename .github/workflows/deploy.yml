@@ -10,7 +10,7 @@ run-name: deploy ${{ github.event.workflow_run.head_sha }}
 # - the Amiga 1200 site, with its disks and its player, at amiga.hirahira.keepcalm.fun, from the
 #   amiga-site job (plan docs/plans/site.md, section 5);
 # - the MSX site, with its ROM, at msx.hirahira.keepcalm.fun, from the msx-site job (section 6).
-# The only thing it adds is the script that counts the visits.
+# The only thing it adds is the script that counts the visits, and its fingerprint in the policy (ADR 0055).
 on:
   workflow_run:
     workflows: [ci]
@@ -89,7 +89,9 @@ jobs:
         env:
           SITE: ${{ matrix.site }}
           FOLDER: ${{ matrix.folder }}
-        run: node web/cloudflare/visits.mjs "$SITE" "web/cloudflare/$FOLDER"
+        run: |
+          node web/cloudflare/visits.mjs "$SITE" "web/cloudflare/$FOLDER"
+          node web/cloudflare/policy.mjs "web/cloudflare/$FOLDER"
       - name: Deploy to Cloudflare Workers
         if: steps.package.outputs.present == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

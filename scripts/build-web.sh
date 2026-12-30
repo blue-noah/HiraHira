@@ -50,9 +50,11 @@ cp $root/assets/fonts/OFL-ShipporiMincho.txt $out/licenses/ShipporiMincho-OFL.tx
 version=$(cat $out/hirahira.js $wasm | shasum -a 256 | cut -c1-12)
 mkdir -p $out/v/$version
 mv $out/hirahira.js $wasm $out/v/$version/
-sed -i.bak "s|\./hirahira\.js|/v/$version/hirahira.js|" $out/play.html
+sed -i.bak -e "s|\./hirahira\.js|/v/$version/hirahira.js|g" -e "s|\./hirahira_bg\.wasm|/v/$version/hirahira_bg.wasm|g" $out/play.html
 rm -f $out/play.html.bak
-grep -q "/v/$version/hirahira.js" $out/play.html || { print -u2 "error: play.html does not import ./hirahira.js"; exit 1 }
+for file in hirahira.js hirahira_bg.wasm; do
+  grep -q "/v/$version/$file" $out/play.html || { print -u2 "error: play.html does not name ./$file"; exit 1 }
+done
 mkdir -p $out/backgrounds
 cp $backgrounds $out/backgrounds/
 # The service worker, with the list of what it keeps (ADR 0052): the game's code and its paintings,
@@ -60,4 +62,6 @@ cp $backgrounds $out/backgrounds/
 kept=(/v/$version/hirahira.js /v/$version/hirahira_bg.wasm)
 for background in $backgrounds; do kept+="/backgrounds/${background:t}?v=$HIRAHIRA_BACKGROUNDS_VERSION"; done
 $root/scripts/offline.py $out $kept
+# Last, when the pages do not change any more: their scripts in the policy (ADR 0055).
+node $root/web/cloudflare/policy.mjs $out
 print "ready in $out, version $version, backgrounds $HIRAHIRA_BACKGROUNDS_VERSION ($(( $(wc -c < $out/v/$version/hirahira_bg.wasm) / 1024 )) KiB of wasm): serve it with  python3 -m http.server -d $out 8080"

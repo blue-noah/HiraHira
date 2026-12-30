@@ -18,6 +18,7 @@ import { serve } from './serve.mjs';
 const dist = process.argv[2] ?? fileURLToPath(new URL('../dist', import.meta.url));
 const engines = process.argv[3] ? [process.argv[3]] : ['chromium', 'webkit'];
 const script = fileURLToPath(new URL('../../scripts/offline.py', import.meta.url));
+const policy = fileURLToPath(new URL('../cloudflare/policy.mjs', import.meta.url));
 const work = await mkdtemp(join(tmpdir(), 'hirahira-offline-'));
 const failures = [];
 let passed = 0;
@@ -45,6 +46,8 @@ async function build(letter, change = (page) => page) {
   const page = join(folder, 'play.html');
   await writeFile(page, change((await readFile(page, 'utf8')).replaceAll(version, mine)));
   execFileSync('python3', [script, folder, `/v/${mine}/hirahira.js`, `/v/${mine}/hirahira_bg.wasm`, ...paintings]);
+  // The page's scripts have changed, and the policy knows them by their content (ADR 0055).
+  execFileSync('node', [policy, folder], { stdio: 'pipe' });
   return folder;
 }
 const [a, b, c, d] = await Promise.all(['a', 'b', 'c', 'd'].map((letter) => build(letter)));
