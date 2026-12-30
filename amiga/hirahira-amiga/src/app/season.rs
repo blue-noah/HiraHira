@@ -19,11 +19,12 @@ use crate::sys::graphics;
 use crate::sys::{debug, exec};
 use crate::unpack::{unpack, unpack_rows};
 
+use super::canvas::Canvas;
 use super::ema::{EMA_ROWS, EMA_WIDTH};
 use super::images::{SETTLED, SHEET_CELLS, cells, frame_row, sheet_cell};
 use super::pair::offset;
 use super::panels::Planes;
-use super::{Canvas, FRAMES, FROST_COLUMN, FROST_KIND, KINDS, PLACES, RARE_COLUMN, RARE_KIND, World};
+use super::{FRAMES, FROST_COLUMN, FROST_KIND, KINDS, PLACES, RARE_COLUMN, RARE_KIND, World};
 
 /// The words of one plane in a row of the flowers already planar for the sprites.
 pub(super) const BANKED_WORDS: usize = 3;

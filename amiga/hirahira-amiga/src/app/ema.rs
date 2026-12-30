@@ -5,7 +5,7 @@ use crate::blitter::{Blit, Cookie, Source, Spot, Surface};
 use crate::formats::Metrics;
 use crate::look::{self, DIGIT_HEIGHT, EMA_CHANGING, FIELD, LABEL, Placed, SCORE};
 
-use super::Canvas;
+use super::canvas::Canvas;
 use super::images::cookie_index;
 
 /// What is in the ema: the previews and the score.

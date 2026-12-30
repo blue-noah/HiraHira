@@ -13,8 +13,9 @@ use crate::service::{self, Band, Pieces as ServicePieces, Tablet};
 use crate::start::stack;
 use crate::sys::{Ptr, exec, offsets, peek16, peek32};
 
+use super::World;
+use super::canvas::Canvas;
 use super::measures::{Points, Stamps, mark, memory_report, micros};
-use super::{Canvas, World};
 
 /// The painting under the card of the question before quitting, as its planes have it, kept only
 /// while the card is shown or going away ([`World::show_question`]): the painting lives only in

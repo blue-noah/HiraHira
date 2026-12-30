@@ -11,6 +11,7 @@
 //! banks in the `UCopList` ([`crate::copper`]). The fades scale them all together.
 
 mod blooming;
+mod canvas;
 mod colours;
 mod ema;
 mod images;
@@ -28,29 +29,24 @@ use hirahira_amiga_core::{
 use hirahira_core::{Buttons, Event, Events, Game, Phase, Rules};
 use hirahira_garden::{Date, Rgb, Season};
 
-use crate::blitter::{self, Buffers, Cookie, Square, Stalks};
 use crate::bloom;
 use crate::chipset;
 use crate::controls::{Controls, Frames, Joystick, Pace, Pad, REPORT};
-use crate::copper;
 use crate::debug::{self as overlay, Mode, Overlay};
-use crate::display::{self, CHANNELS, Chains, Display, PETALS};
+use crate::display::{self, CHANNELS, Display, PETALS};
 use crate::extras::Quiet;
-use crate::field::{self, SIDE, Stack};
 use crate::fubuki::{self, Fubuki};
-use crate::game::cascade::Cascade;
 use crate::loader::Loader;
-use crate::look::{self, FIELD, Frame, Look, Sprite, Sprites};
+use crate::look::{self, Frame, Look};
 use crate::memory::{Memory, Owned};
 use crate::packed::PackedCell;
 use crate::paula;
 use crate::petals::Petals;
-use crate::plants::Plants;
 use crate::pond::screen::Pond;
 use crate::question::{self, Card, Question};
 use crate::save::{Save, Seasons};
 use crate::service::Machine;
-use crate::sprites::{Bank, Chain, Distances, IMAGE_BYTES, Shown, Strip, Write};
+use crate::sprites::Write;
 use crate::start::{Host, RETURN_ERROR, RETURN_FAIL, RETURN_OK, SAVE, Start, today};
 use crate::stick::{Act, Stick};
 use crate::sys::dos::Dos;
@@ -63,14 +59,12 @@ use crate::today::Play;
 use crate::trace;
 
 use blooming::BloomRun;
+use canvas::Canvas;
 use colours::{Colours, Fade};
-use ema::{EMA_PARTS, Ema, EmaKey, ema_blits};
-use images::{COOKIES, DIGITS, SHEET_CELLS, chip_blocks, field_image};
+use images::{SHEET_CELLS, chip_blocks};
 use measures::{Merges, Points, Round, Stamps, Stats, mark, memory_report};
-use pair::{Flower, PAIR_WORDS, PairWrite};
-use panels::{Open, Planes};
-use season::{FLOWER_FRAMES, paint_fields};
-use swaying::{SWAY_IMAGES, Swaying};
+use panels::Open;
+use season::paint_fields;
 
 /// The flower places and the frames of a sheet; the frost is in the column after the places.
 const PLACES: usize = 6;
@@ -93,170 +87,6 @@ const GAME_PRIORITY: i8 = 21;
 /// Up to where a loop that draws, after the ticks, usually fits in the field, in thousandths of a
 /// second: on the 68030 it is about 7.
 const DRAW_FITS_MS: u32 = 12;
-
-/// The field in our own memory: what is in each of its cells, and what is in each cell of each
-/// buffer, to redo with the blitter only the cells that changed. Then the hardware sprites: the
-/// season's flowers colour by colour, the images and the chains.
-struct Canvas {
-    /// The field images in Chip RAM ([`COOKIES`]), the landing squares of each place, and the digit
-    /// images.
-    cookies: [Cookie; COOKIES],
-    squares: [Square; PLACES],
-    stems: Stalks,
-    digit_cookies: [Cookie; DIGITS],
-    /// The card shown, of the question before quitting or of the pause, or the painting goes back in its
-    /// place ([`Under`]), and the buffers that do not show it as it is yet.
-    question_card: Option<(Card, Option<question::Row>)>,
-    question_stale: [bool; 2],
-    composed: [Option<Stack>; field::CELLS],
-    /// The sprites and cells of the frame being drawn, kept here so as not to copy them.
-    frame_sprites: Sprites,
-    frame_stacks: [Stack; field::CELLS],
-    /// What is in `frame_stacks`, to redo only the stacks that change.
-    cells: field::Cells,
-    /// When each cell of the bloom's gust lights up and bursts (ADR 0032).
-    cascade: Cascade,
-    /// Whether `composed` is already like `frame_stacks`, and the cells that may not be.
-    settled: bool,
-    unsettled: [bool; field::CELLS],
-    /// For each buffer, whether its cells are already those of `composed`, and those that may not
-    /// be: the only ones to look at until the buffer has to be repainted in full.
-    synced: [bool; 2],
-    stale: [[bool; field::CELLS]; 2],
-    drawn: Buffers<Stack, { field::CELLS }>,
-    ema: Buffers<Ema, { EMA_PARTS.len() }>,
-    /// What the ema of the last draw comes from ([`EmaKey`]), and for each buffer whether it has it.
-    ema_from: Option<EmaKey>,
-    ema_synced: [bool; 2],
-    /// How many pixels each colour uses in the frames of each place, and in the open flowers and the frost.
-    usage: [[u32; 64]; PLACES],
-    open_usage: [[u32; 64]; KINDS],
-    /// The fixed colours shifted by one, as in [`Indexed`], and their distances.
-    shifted: [Rgb; 64],
-    distances: Distances,
-    /// The light, body and shadow tones of each kind, as fixed colours.
-    tones: [[u8; 3]; KINDS],
-    /// The pair's bank, and for which places.
-    bank: Bank,
-    bank_for: Option<(u8, u8)>,
-    /// The banks of every pair of different places, chosen once at the season change
-    /// ([`World::capture`]): on the 68020 choosing one cost a few milliseconds with every new pair,
-    /// in the loop that draws.
-    banks: [Bank; PLACES * PLACES],
-    /// The two flowers of the pair, the pivot and the satellite, each in two attached sprites 64
-    /// wide and with its own position: turning and sliding change only the control words.
-    flowers: [Option<(Flower, bool)>; 2],
-    /// Where the image of each flower of the pair is in Chip RAM, among the frames already planar
-    /// or the sway frames, if it is not in the merged bank.
-    flower_at: [Option<u32>; 2],
-    /// The pieces of the pair read where they are, without a chain, for the measures.
-    direct: u32,
-    /// The images of the flowers in the merged bank.
-    flower_strips: [Strip<4, SIDE>; 2],
-    /// How many times the pair has taken a frame already planar, for the measures.
-    unpacked: u32,
-    /// The row extents of the two flowers' frames, from the frame's stream.
-    extents: [[[u8; 2]; SIDE]; 2],
-    /// The pair's banks down the screen for the next field, those already in the program and in the
-    /// blocks (if `committed` is true) and where they are, and what is left to write in the lists.
-    plan: copper::Plan,
-    written: copper::Plan,
-    committed: bool,
-    placed: copper::Placed,
-    pending: PairWrite,
-    /// All the season's frames already planar, in the flowers' banks, in Chip RAM at `frames_at`
-    /// as the DMA reads them ([`sprite::fill_image`]), with the row extents here, unpacked once at
-    /// the season change ([`Canvas::unpack_frames`]). Unpacking them when they were needed took a
-    /// third of the stock A1200's CPU.
-    frames_at: u32,
-    /// That Chip RAM.
-    frames: Memory,
-    frame_extents: [[[u8; 2]; SIDE]; FLOWER_FRAMES],
-    /// The sway frames already planar, in Chip RAM at `sway_at` (0 without the second disk), with
-    /// their row extents: [`SWAY_ANGLES`] for each place of [`sway::Slots`].
-    sway_at: u32,
-    sway_extents: [[[u8; 2]; SIDE]; SWAY_IMAGES],
-    swaying: Swaying,
-    /// The sprite images: a new number for every new image, and those of the pair.
-    /// What is in Chip RAM for each channel, and what to write there.
-    images: u32,
-    flower_images: [u32; 2],
-    shown: [Shown; CHANNELS],
-    writes: [Write; CHANNELS],
-    /// The bloom colour table: from fixed colour to reserved colour.
-    bloom_map: [u8; 256],
-    /// The light of the flash and the average tone of the veil under the field.
-    light: Rgb,
-    veil: Rgb,
-    chains: Chains,
-    /// The plants of the garden at the foot of the field (ADR 0041).
-    plants: Plants,
-}
-
-/// Writes `value` into every element of `array`, one at a time: an array written whole goes
-/// through the stack first, and those of the cells are a few KB.
-///
-/// # Safety
-///
-/// `array` must be valid for writing.
-unsafe fn fill<T: Copy, const N: usize>(array: *mut [T; N], value: T) {
-    for index in 0..N {
-        // SAFETY: inside the array, valid for writing as the caller promises.
-        unsafe { array.cast::<T>().add(index).write(value) };
-    }
-}
-
-impl Canvas {
-    /// In memory of its own, too large for the stack. Out of line: the values it writes pass through
-    /// its frame, which would otherwise stay on the stack under the whole game, in `run`'s.
-    #[inline(never)]
-    #[optimize(size)]
-    fn new() -> Option<Owned<Self>> {
-        let images = Memory::new(FLOWER_FRAMES * IMAGE_BYTES, exec::MEMF_CHIP | exec::MEMF_CLEAR)?;
-        let room = Owned::<Self>::room()?;
-        let memory = room.at::<Self>(0);
-        // SAFETY: our memory, cleared: the zeros are fine, the rest is written here.
-        unsafe {
-            fill(core::ptr::addr_of_mut!((*memory).composed), None);
-            core::ptr::addr_of_mut!((*memory).frame_sprites).write(Sprites::new());
-            fill(core::ptr::addr_of_mut!((*memory).frame_stacks), Stack::EMPTY);
-            core::ptr::addr_of_mut!((*memory).cells).write(field::Cells::NEW);
-            core::ptr::addr_of_mut!((*memory).cascade).write(Cascade::default());
-            // Buffers::UNKNOWN slot by slot: as one value it is a constant of 3.4 KB.
-            for buffer in 0..2 {
-                fill(core::ptr::addr_of_mut!((*memory).drawn.shown[buffer]), None);
-                fill(core::ptr::addr_of_mut!((*memory).ema.shown[buffer]), None);
-            }
-            core::ptr::addr_of_mut!((*memory).ema_from).write(None);
-            core::ptr::addr_of_mut!((*memory).bank_for).write(None);
-            core::ptr::addr_of_mut!((*memory).flower_at).write([None; 2]);
-            core::ptr::addr_of_mut!((*memory).swaying).write(Swaying::NONE);
-            core::ptr::addr_of_mut!((*memory).frames_at).write(images.start() as u32);
-            core::ptr::addr_of_mut!((*memory).frames).write(images);
-            core::ptr::addr_of_mut!((*memory).flowers).write([None; 2]);
-            copper::Plan::place(core::ptr::addr_of_mut!((*memory).plan));
-            copper::Plan::place(core::ptr::addr_of_mut!((*memory).written));
-            core::ptr::addr_of_mut!((*memory).committed).write(false);
-            core::ptr::addr_of_mut!((*memory).pending).write(PairWrite {
-                words: [(0, 0); PAIR_WORDS],
-                count: 0,
-                all: false,
-                lows: [[0; copper::ENTRIES]; 2],
-                ready: false,
-                held: None,
-                lines: (1, 0),
-            });
-            core::ptr::addr_of_mut!((*memory).placed)
-                .write(copper::Placed { blocks: [(0, 0); copper::ENTRIES], late: 0 });
-            core::ptr::addr_of_mut!((*memory).shown).write([Shown::NEW; CHANNELS]);
-            core::ptr::addr_of_mut!((*memory).writes).write([Write::Keep; CHANNELS]);
-            for index in 0..CHANNELS {
-                Chain::init(core::ptr::addr_of_mut!((*memory).chains[index]));
-            }
-            Some(Owned::new(room))
-        }
-    }
-}
 
 /// The Chip RAM that must stay free when the words of the service ema take theirs while the loader
 /// is open: with AROS on the stock A1200 about 137 KB are left then, 45 KB before the loader's
@@ -353,9 +183,6 @@ struct World {
     /// The service ema, while it is open.
     tablet: Option<Owned<Open>>,
 }
-
-/// The cells recomposed at most in one frame, besides the full redraw of the painting change.
-const CELLS_PER_FRAME: usize = 6;
 
 /// The demo: the reference game, with its buttons tick by tick.
 struct Demo {
@@ -1193,129 +1020,6 @@ impl World {
         );
         debug::print(b"pair banks: block changes %ld, most %ld\n\0", &[merges.blocks, merges.most]);
         Some(if !reference || fingerprint == REFERENCE_FINGERPRINT { RETURN_OK } else { RETURN_ERROR })
-    }
-
-    /// The frame in the back buffer: the ema and the changed cells, with the blits queued, which
-    /// the blitter does while the CPU goes on; [`Display::swap`] waits for them. Then the debug
-    /// panel, with the CPU.
-    fn draw(&mut self, display: &mut Display) {
-        let back = display.back();
-        let whole = self.redraw[back];
-        if whole {
-            // The new painting is already in the planes of both buffers ([`Self::paint`]), and
-            // cells and ema are already forgotten in both: here all the cells are redone, without
-            // a limit, and the panel.
-            self.redraw[back] = false;
-            if let Some(open) = &mut self.tablet {
-                open.tablet.repaint(back);
-            }
-            self.canvas.question_stale[back] = self.question.is_open();
-        }
-        let (under_field, under_ema) = self.under_surfaces();
-        let surfaces = [display.surface(back), display.surface(1 - back)];
-        let next = self.game.next_pairs();
-        let pair = |index: usize| next.get(index).map(|kinds| (kinds.pivot.index(), kinds.satellite.index()));
-        let key = (self.game.score(), [pair(0), pair(1)]);
-        let canvas = &mut *self.canvas;
-        if canvas.ema_from != Some(key) {
-            canvas.ema_from = Some(key);
-            canvas.ema_synced = [false; 2];
-        }
-        // The ema is redone only if it changed since the buffer took it, or if it is repainted.
-        if whole || !canvas.ema_synced[back] {
-            // The sprite list keeps only the previews: the cells come from the game, below.
-            canvas.frame_sprites.clear();
-            look::previews_into(&self.game, &mut canvas.frame_sprites);
-            let ema = Ema::of(canvas.frame_sprites.as_slice(), self.game.score());
-            for part in 0..EMA_PARTS.len() {
-                let ema = ema.part(part);
-                if let Some(source) = canvas.ema.bring(back, part, &ema) {
-                    ema_blits(&ema, part, source, (surfaces[0], surfaces[1], under_ema), canvas, |blit| {
-                        display.queue().push(blit);
-                    });
-                }
-            }
-            canvas.ema_synced[back] = true;
-        }
-        self.update_bloom();
-        let gust = self.gust();
-        // The flowers the wind blows away, cell by cell as the cascade says.
-        let winds = self.winds(gust);
-        let canvas = &mut *self.canvas;
-        // The cell stacks straight from the game, without the sprite list: in the field, without
-        // the pair, every sprite stays still in its cell. Only those that change are redone
-        // ([`field::Cells`]).
-        if canvas.cells.update(
-            &self.game,
-            &winds,
-            // While petals fly the draws have no time to spare: the stems wait.
-            (self.look.ticks(), self.petals.quiet()),
-            &mut canvas.frame_stacks,
-            &mut canvas.unsettled,
-        ) {
-            canvas.settled = false;
-        }
-        if self.look.ticks() >= self.gust_at && gust.is_none() && self.fade == Fade::Still {
-            self.bend();
-        }
-        let canvas = &mut *self.canvas;
-        if !canvas.settled {
-            let budget = if whole { field::CELLS } else { CELLS_PER_FRAME };
-            let stale = &mut canvas.stale;
-            let (brought, left) = field::advance(
-                &canvas.frame_stacks,
-                &mut canvas.composed,
-                &mut canvas.unsettled,
-                budget,
-                |index| {
-                    stale[0][index] = true;
-                    stale[1][index] = true;
-                },
-            );
-            canvas.settled = left == 0;
-            if brought > 0 {
-                canvas.synced = [false; 2];
-            }
-        }
-        let geometry = blitter::Field {
-            front: surfaces[1],
-            back: surfaces[0],
-            under: under_field,
-            corner: (usize::from(FIELD.x.cast_unsigned()) / 16, usize::from(FIELD.y.cast_unsigned())),
-        };
-        let (cookies, landing) = (&canvas.cookies, &canvas.squares);
-        let cookie = |sprite: Sprite| field_image(sprite, cookies, landing);
-        // The buffer already has the cells of `composed` if they have not changed since it took
-        // them: only the changed ones are looked at, or all of them if the buffer is repainted.
-        if whole || !canvas.synced[back] {
-            let stale = &mut canvas.stale[back];
-            for (index, want) in canvas.composed.iter().enumerate() {
-                if !whole && !stale[index] {
-                    continue;
-                }
-                stale[index] = false;
-                let Some(want) = want else {
-                    continue;
-                };
-                if let Some(source) = canvas.drawn.bring(back, index, want) {
-                    geometry
-                        .cell(index, want, source, cookie, &canvas.stems, |blit| display.queue().push(blit));
-                }
-            }
-            canvas.synced[back] = true;
-        }
-        display.queue().start();
-        if canvas.plants.stale(back) {
-            // SAFETY: the buffer being drawn is a BitMap with 6 planes.
-            let planes = unsafe { Planes::of(display.bit_map(back)) };
-            canvas.plants.draw(back, |slot, row, plane, word| {
-                let _ = planes.plant(slot, row, plane, Some(word));
-            });
-        }
-        canvas.write_panels(display, back, self.tablet.as_mut(), self.under.as_ref().map(Memory::start));
-        if canvas.cells.rares() || !self.petals.is_empty() {
-            self.light_rares(display);
-        }
     }
 }
 
