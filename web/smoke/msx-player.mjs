@@ -63,7 +63,9 @@ async function referenceGame() {
 async function look(page, name) {
   const png = await page.locator('#canvas').screenshot(pictures ? { path: `${pictures}/player-${name}.png` } : {});
   return page.evaluate(async (png) => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    // Not with fetch("data:..."), which the page's policy forbids (ADR 0055).
+    const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const context = new OffscreenCanvas(136, 120).getContext('2d');
     context.imageSmoothingEnabled = false;
     context.drawImage(image, 0, 0, 136, 120);

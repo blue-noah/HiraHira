@@ -3,6 +3,9 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+# What the pages may load and run (ADR 0055): web/cloudflare/policy.mjs writes the fingerprints of their
+# scripts in place of the mark.
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' SCRIPTS; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://hirahira.keepcalm.fun; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 # The Worker's own address is not the site's: search engines stay out of it.
 https://:worker.:account.workers.dev/*
   X-Robots-Tag: noindex
@@ -41,6 +44,13 @@ https://:worker.:account.workers.dev/*
   Content-Type: application/wasm
 /player-build/:build/player/bluemsx.data
   Content-Type: application/wasm
+# The emulator's own page, which only this site frames.
+/player/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+/player-build/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
 # The service worker (ADR 0052), written by scripts/offline.py: never from a cache.
 /play-worker.js
   Cache-Control: no-store

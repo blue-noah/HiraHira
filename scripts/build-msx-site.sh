@@ -48,5 +48,6 @@ rm -f $out/play.html.bak
 grep -q "/player-build/$version/" $out/play.html || { print -u2 "play.html does not frame the player"; exit 1 }
 $root/scripts/offline.py $out /player-build/$version/player/ /player-build/$version/player/bluemsx.{js,wasm,data} \
   /player-build/$version/rom/hirahira.rom
+node $root/web/cloudflare/policy.mjs $out
 
 print "ready in $out; serve it with  node web/smoke/serve.mjs $out"

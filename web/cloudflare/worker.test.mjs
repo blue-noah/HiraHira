@@ -3,12 +3,14 @@
 // Usage: node --test web/cloudflare/worker.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fill } from "./policy.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const read = path => readFile(join(here, path), "utf8");
@@ -78,8 +80,25 @@ test("the headers have what Pages added by itself, and no path sets one twice", 
     assert.ok(headers.includes("https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex\n"), site);
     const everywhere = headers.match(/^\/\*\n((?: {2}.*\n)+)/m)[1].match(/^ {2}[^:]+/gm);
     const others = headers.replace(/^\/\*\n(?: {2}.*\n)+/m, "");
-    for (const name of everywhere) assert.ok(!others.includes(`${name}:`), `${site} ${name}: two values would be joined`);
+    // A rule may take off the value of `/*` and set its own.
+    const taken = [...others.matchAll(/^ {2}! (.*)\n {2}\1: /gm)].map(match => match[1]);
+    for (const name of everywhere.filter(name => !taken.includes(name.trim()))) assert.ok(!others.includes(`${name}:`), `${site} ${name}: two values would be joined`);
   }
+});
+
+test("the policy lets the pages' own scripts run, once each, and is written again after a change", async () => {
+  const page = code => `<body><script type="application/ld+json">{}</script><script type="module">${code}</script></body>`;
+  const hash = code => `'sha256-${createHash("sha256").update(code).digest("base64")}'`;
+  for (const site of ["", "amiga/", "msx/"]) {
+    const headers = await read(`../${site}_headers`);
+    const first = fill(headers, [page("one()"), page("one()"), page("two()")]);
+    assert.ok(!first.includes(" SCRIPTS"), site);
+    assert.deepEqual(first.match(/'sha256-[^']+'/g), [hash("one()"), hash("two()")].sort(), site);
+    assert.equal(fill(first, [page("three()")]), headers.replace("SCRIPTS", hash("three()")), site);
+  }
+  assert.throws(() => fill("/*\n  X-Frame-Options: DENY\n", []), "no policy to fill");
+  const many = Array.from({ length: 40 }, (_, index) => page(`${index}`));
+  await assert.rejects(async () => fill(await read("../_headers"), many), "a line Cloudflare would ignore");
 });
 
 test("the script of the visits goes once in every page, and not in the 404, in /status nor in the players", async () => {

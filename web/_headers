@@ -3,6 +3,9 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+# What the pages may load and run (ADR 0055): web/cloudflare/policy.mjs writes the fingerprints of their
+# scripts in place of the mark.
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com SCRIPTS; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 # The Worker's own address is not the site's: search engines stay out of it.
 https://:worker.:account.workers.dev/*
   X-Robots-Tag: noindex

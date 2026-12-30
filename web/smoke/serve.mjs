@@ -4,6 +4,9 @@
 // single-page application. Text is compressed with brotli, as Pages does, so that what Lighthouse
 // measures is close to what visitors download.
 //
+// A built site's Content-Security-Policy is sent too, from its `_headers` (ADR 0055): what the tests open
+// runs under the policy it is published with.
+//
 // For the tests, `folder` may be a function that gives the folder of the moment, and `before` may answer
 // a request itself, or leave it without an answer, by returning true.
 //
@@ -41,6 +44,21 @@ async function isFile(path) {
   }
 }
 
+// The policy `_headers` gives to a path: the last rule that sets one, as each takes off the one before. None in
+// the repository's own folders, where the scripts' fingerprints are still to be written.
+async function policyOf(root, pathname) {
+  const headers = await readFile(join(root, '_headers'), 'utf8').catch(() => '');
+  if (/script-src [^;\n]* SCRIPTS/.test(headers)) return undefined;
+  let applies = false;
+  let policy;
+  for (const line of headers.split('\n')) {
+    if (line.startsWith('/')) applies = line.endsWith('/*') ? pathname.startsWith(line.slice(0, -1)) : pathname === line;
+    else if (/^https?:/.test(line)) applies = false;
+    else if (applies) policy = line.match(/^ {2}Content-Security-Policy: (.*)$/)?.[1] ?? policy;
+  }
+  return policy;
+}
+
 // The file a path is served from and its status, or the address to redirect to.
 async function resolvePath(root, pathname) {
   const clean = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
@@ -66,9 +84,11 @@ export function serve(folder, port = 0, before = () => false) {
       response.writeHead(308, { location: found.redirect }).end();
       return;
     }
+    const policy = await policyOf(root, pathname);
     let body = await readFile(found.file);
     const extension = extname(found.file);
     const headers = { 'content-type': TYPES[extension] ?? 'application/octet-stream' };
+    if (policy) headers['content-security-policy'] = policy;
     if (COMPRESSED.has(extension) && /\bbr\b/.test(request.headers['accept-encoding'] ?? '')) {
       body = brotliCompressSync(body);
       headers['content-encoding'] = 'br';

@@ -56,3 +56,4 @@
 | [0052](0052-offline.md) | The browser game, and the Amiga and MSX players, without a network and as apps: the page from the network, a build kept whole or not at all |
 | [0053](0053-site-supplements.md) | The Amiga and MSX sites are supplements of the atlas: one source of styles, the machine's own content |
 | [0054](0054-workers.md) | The sites move from Cloudflare Pages to Workers: files without code, a 404 that nobody keeps, the domains one at a time |
+| [0055](0055-content-security-policy.md) | A Content-Security-Policy on the three sites: only the pages' own scripts run |

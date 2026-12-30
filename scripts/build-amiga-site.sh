@@ -58,5 +58,6 @@ sed -i.bak "s|src=\"/player/hirahira\.html\"|src=\"/player-build/$version/hirahi
 rm -f $out/play.html.bak
 grep -q "/player-build/$version/" $out/play.html || { print -u2 "play.html does not frame the player"; exit 1 }
 $root/scripts/offline.py $out /player-build/$version/hirahira
+node $root/web/cloudflare/policy.mjs $out
 
 print "ready in $out: $(( $(wc -c < $out/player/hirahira.html) / 1024 )) KiB of player; serve it with  node web/smoke/serve.mjs $out"
