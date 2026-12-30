@@ -8,7 +8,8 @@ use crate::start::{STACK, stack};
 use crate::sys::timer::Timer;
 use crate::sys::{debug, exec};
 
-use super::{Fade, World};
+use super::World;
+use super::colours::Fade;
 
 /// How the pair took its colours, in prepared fields, and how many pairs had the merged bank: the
 /// fallback, the only moment when colours are chosen during the game.

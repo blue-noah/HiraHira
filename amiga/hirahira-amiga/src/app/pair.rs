@@ -12,9 +12,10 @@ use crate::sprites::{
 };
 use crate::sys::timer::Timer;
 
+use super::colours::Fade;
 use super::images::{cells, frame_row, sheet_cell};
 use super::swaying::SWAY_IMAGES;
-use super::{Canvas, FRAMES, Fade, PLACES, World};
+use super::{Canvas, FRAMES, PLACES, World};
 
 /// The words of the list's fixed slots that the pair's banks change in two preparations before a
 /// vertical blank, at most: for each slot the start of the line and the three slots of the
