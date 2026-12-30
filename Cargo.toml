@@ -7,10 +7,9 @@ version = "0.1.0"
 edition = "2024"
 license-file = "LICENSE"
 publish = false
-rust-version = "1.97.1"
+rust-version = "1.101.0"
 
 [workspace.dependencies]
-hirahira_assets = { path = "crates/hirahira_assets" }
 hirahira_controls = { path = "crates/hirahira_controls" }
 hirahira_core = { path = "crates/hirahira_core" }
 hirahira_garden = { path = "crates/hirahira_garden" }
@@ -24,6 +23,8 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+# It would write `assert_eq!(notes, [] as [Note; 0])` for `assert!(notes.is_empty())`.
+assert_is_empty = "allow"
 
 # The assets' packer tries thousands of matches for every byte: without optimisation, and counting the
 # coverage, its tests alone take the twenty minutes the CI gives them.

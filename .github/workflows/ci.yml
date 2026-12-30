@@ -456,7 +456,7 @@ jobs:
       - name: The stable toolchain
         # The crunch of the executable runs hirahira-assets, built with the workspace's toolchain;
         # the game itself builds with the nightly of amiga/hirahira-amiga.
-        run: rustup toolchain install 1.97.1 --profile minimal
+        run: rustup toolchain install 1.101.0 --profile minimal
       - name: Rust cache
         # The crates hirahira-assets needs, which crunches the game and writes the pages.
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
