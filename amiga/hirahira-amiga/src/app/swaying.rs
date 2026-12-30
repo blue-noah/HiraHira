@@ -8,8 +8,9 @@ use crate::sprites::IMAGE_BYTES;
 use crate::sway::{self, Slots};
 use crate::sys::debug;
 
+use super::World;
 use super::pair::offset;
-use super::{BANKED_WORDS, World, unpack_image};
+use super::season::{BANKED_WORDS, unpack_image};
 
 /// The sway frames kept for each kind of flower, at most: the angles of the second disk.
 const SWAY_ANGLES: usize = 12;

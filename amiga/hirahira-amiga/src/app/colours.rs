@@ -11,8 +11,9 @@ use crate::paula;
 use crate::sys::debug;
 use crate::trace;
 
+use super::World;
 use super::measures::memory_report;
-use super::{CHANGE_FIELDS, LOADER_FIELDS, World, paint_fields};
+use super::season::{CHANGE_FIELDS, LOADER_FIELDS, paint_fields};
 
 /// The frames of the season change: the painting fades out, changes, fades back in.
 const FADE_FRAMES: u32 = 8;
