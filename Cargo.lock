@@ -576,6 +576,7 @@ dependencies = [
  "hirahira_game",
  "hirahira_garden",
  "hirahira_render",
+ "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

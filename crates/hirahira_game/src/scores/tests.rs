@@ -376,3 +376,41 @@ fn todays_garden_has_its_table_with_its_day() {
     scores.browse(4);
     assert_eq!(view_after(&mut scores).day, None);
 }
+
+#[test]
+fn the_rows_of_another_tab_enter_the_tables_and_stay_when_these_are_saved() {
+    let mut scores = Scores::new(tables(&[100]));
+    scores.meet(tables(&[500, 100]));
+    assert_eq!(scores.best(4), 500, "written by the other tab");
+    assert!(scores.season_over(4, 300));
+    assert_eq!(scores.typing.map(|typing| typing.rank), Some(1));
+    // The page goes to the background: the draft is saved, and the other tab plays on.
+    scores.meet(tables(&[500, 100]));
+    let mut stored = scores.draft().expect("a row is being typed");
+    scores.kept(stored.clone());
+    stored.table_mut(4).insert(row("BOB", 400));
+    // The row takes its place again, and the draft leaves it to the initials.
+    scores.meet(stored.clone());
+    assert_eq!(scores.typing.map(|typing| typing.rank), Some(2));
+    scores.press(Press::Up);
+    assert!(scores.write_now());
+    scores.meet(stored);
+    assert_eq!(scores.written, Some(2));
+    let rows: Vec<_> =
+        scores.tables().table(4).entries().iter().map(|row| (row.initials.as_str(), row.score)).collect();
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!((rows[1], rows[2].1), (("BOB", 400), 300));
+    assert_ne!(rows[2].0, "AAA", "the draft is gone");
+}
+
+#[test]
+fn a_season_overtaken_while_its_initials_are_typed_is_not_written() {
+    let mut scores = Scores::new(HighScores::default());
+    assert!(scores.season_over(4, 50));
+    let best = tables(&[100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]);
+    scores.meet(best.clone());
+    assert_eq!(scores.typing.map(|typing| typing.rank), Some(ROWS - 1), "at the bottom while it is typed");
+    assert!(scores.write_now());
+    scores.meet(best.clone());
+    assert_eq!((scores.written, scores.tables()), (None, &best));
+}

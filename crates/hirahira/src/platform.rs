@@ -516,14 +516,25 @@ mod web {
 
     /// Downloads the paintings of the arena of `first` and hands them to the loop one at a time.
     async fn download(proxy: &EventLoopProxy<Ready>, first: Season) {
-        hang_in_order(&Downloads, first, |season, painting| match painting {
+        hang_in_order(&Downloads, first, rest, |season, painting| match painting {
             Ok(painting) => {
                 let _ = proxy.send_event(Ready::Background(season, painting));
             }
-            // Without the painting the season's colour remains: the game goes on all the same.
+            // Without the painting the season's colour remains, until it is asked for again and arrives.
             Err(error) => console_error(&error),
         })
         .await;
+    }
+
+    /// Lets `wait` pass, while the page goes on.
+    async fn rest(wait: Duration) {
+        let wait = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+        let promise = js_sys::Promise::new(&mut |done, _| {
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, wait);
+            }
+        });
+        let _ = JsFuture::from(promise).await;
     }
 
     /// The backgrounds version, which `scripts/build-web.sh` derives from their content: the

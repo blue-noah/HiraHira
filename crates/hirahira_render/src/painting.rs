@@ -6,6 +6,7 @@
 //! [`hang_in_order`], the same for everyone.
 
 use core::future::Future;
+use core::time::Duration;
 
 use hirahira_garden::Season;
 
@@ -43,14 +44,34 @@ pub trait Gallery {
 /// Asks the gallery for the paintings of all the seasons of the arena of `first`, one at a time and
 /// in the order of [`loading_order`], and hands each one to `deliver` as soon as it arrives. A
 /// missing painting does not stop the others: `deliver` receives the error and the next season
-/// follows.
+/// follows. Those missing are asked for again after each of the [`WAITS`], which `rest` lets pass:
+/// the network comes and goes.
 pub async fn hang_in_order<G: Gallery>(
     gallery: &G,
     first: Season,
-    deliver: impl FnMut(Season, Result<Painting, G::Error>),
+    rest: impl AsyncFn(Duration),
+    mut deliver: impl FnMut(Season, Result<Painting, G::Error>),
 ) {
-    hang(gallery, loading_order(first), deliver).await;
+    let mut missing: Vec<Season> = loading_order(first).collect();
+    let mut waits = WAITS.into_iter();
+    loop {
+        let mut still = Vec::new();
+        hang(gallery, missing.into_iter(), |season, painting| {
+            if painting.is_err() {
+                still.push(season);
+            }
+            deliver(season, painting);
+        })
+        .await;
+        missing = still;
+        let Some(wait) = waits.next().filter(|_| !missing.is_empty()) else { return };
+        rest(Duration::from_secs(wait)).await;
+    }
 }
+
+/// The seconds before the paintings that did not arrive are asked for again, each time longer: about
+/// half an hour in all, and then the seasons keep their colours.
+pub const WAITS: [u64; 7] = [2, 5, 15, 60, 300, 600, 900];
 
 /// Like [`hang_in_order`], and then the seasons of all the other arenas of the catalogue, arena
 /// after arena: on macOS the paintings are in the program, and they are all hung before the first
@@ -94,20 +115,26 @@ mod tests {
         Season::new(0, index).unwrap()
     }
 
-    /// A fake gallery: it remembers what it is asked for and has no autumn.
+    /// A fake gallery: it remembers what it is asked for and has no autumn, or only the second time.
     #[derive(Debug, Default)]
     struct Fake {
         asked: RefCell<Vec<Season>>,
+        back: bool,
     }
 
     impl Gallery for Fake {
         type Error = &'static str;
 
         fn painting(&self, season: Season) -> impl Future<Output = Result<Painting, Self::Error>> {
+            let again = self.asked.borrow().contains(&season);
             self.asked.borrow_mut().push(season);
             let index = u32::try_from(season.index()).unwrap();
             let painting = Painting::Pixels(Image { width: index, height: 1, pixels: Vec::new() });
-            core::future::ready(if season == japan(2) { Err("missing") } else { Ok(painting) })
+            core::future::ready(if season == japan(2) && !(self.back && again) {
+                Err("missing")
+            } else {
+                Ok(painting)
+            })
         }
     }
 
@@ -118,28 +145,49 @@ mod tests {
     }
 
     #[test]
-    fn every_season_is_asked_once_and_in_order() {
+    fn every_season_is_asked_in_order_and_the_missing_one_again_after_every_wait() {
         let gallery = Fake::default();
-        let mut delivered = Vec::new();
-        block_on(hang_in_order(&gallery, japan(3), |season, painting| {
+        let (mut delivered, waited) = (Vec::new(), RefCell::new(Vec::new()));
+        let rest = async |wait: Duration| waited.borrow_mut().push(wait.as_secs());
+        block_on(hang_in_order(&gallery, japan(3), rest, |season, painting| {
             delivered.push((season, painting.map(|Painting::Pixels(image)| image.width)));
         }));
-        assert_eq!(*gallery.asked.borrow(), loading_order(japan(3)).collect::<Vec<_>>());
+        assert_eq!(gallery.asked.borrow()[..4], loading_order(japan(3)).collect::<Vec<_>>());
+        assert_eq!(gallery.asked.borrow()[4..], [japan(2); WAITS.len()]);
+        assert_eq!(waited.into_inner(), WAITS);
         assert_eq!(
-            delivered,
+            delivered[..4],
             [(japan(3), Ok(3)), (japan(0), Ok(0)), (japan(1), Ok(1)), (japan(2), Err("missing"))],
             "every painting arrives with its season, even the missing one"
         );
     }
 
     #[test]
+    fn a_painting_that_arrives_late_is_hung_and_nothing_else_is_asked_for() {
+        let gallery = Fake { back: true, ..Fake::default() };
+        let (mut delivered, waited) = (Vec::new(), RefCell::new(0));
+        let rest = async |_| *waited.borrow_mut() += 1;
+        block_on(hang_in_order(&gallery, japan(1), rest, |season, painting| {
+            delivered.push((season, painting.is_ok()));
+        }));
+        let expected = [(1, true), (2, false), (3, true), (0, true), (2, true)];
+        assert_eq!(delivered, expected.map(|(index, arrived)| (japan(index), arrived)));
+        assert_eq!(waited.into_inner(), 1);
+    }
+
+    #[test]
     fn a_missing_painting_does_not_stop_the_ones_after_it() {
         let gallery = Fake::default();
         let mut delivered = Vec::new();
-        block_on(hang_in_order(&gallery, japan(2), |season, painting| {
-            delivered.push((season, painting.is_ok()));
-        }));
-        assert_eq!(delivered, [(japan(2), false), (japan(3), true), (japan(0), true), (japan(1), true)]);
+        block_on(hang_in_order(
+            &gallery,
+            japan(2),
+            async |_| (),
+            |season, painting| {
+                delivered.push((season, painting.is_ok()));
+            },
+        ));
+        assert_eq!(delivered[..4], [(japan(2), false), (japan(3), true), (japan(0), true), (japan(1), true)]);
     }
 
     #[test]
