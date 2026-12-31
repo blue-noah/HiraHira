@@ -42,8 +42,18 @@ try {
       return submit.apply(this, given);
     };
   });
+  // The network goes away while the paintings are downloaded, and comes back.
+  let refused = 0;
+  await page.route('**/backgrounds/**', route => {
+    if (refused >= 4) return route.continue();
+    refused += 1;
+    return route.abort();
+  });
   await page.goto(`http://127.0.0.1:${server.address().port}/play?telemetry`);
   expect(await said('picture', 0), 'the game draws');
+  const hung = () => new Set(lines.filter(line => / painting /.test(line)).map(line => line.match(/name=(\S+)/)?.[1])).size;
+  for (let wait = 0; wait < 400 && hung() < 4; wait += 1) await page.waitForTimeout(50);
+  expect(refused === 4 && hung() === 4, 'the paintings that did not arrive are asked for again');
 
   // The shortcuts of the browser stay its own; the keys of the game do not scroll the page.
   const taken = (key, init = {}) => page.evaluate(([code, init]) => {
