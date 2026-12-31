@@ -90,7 +90,7 @@ jobs:
             # A moved file counts where it was and where it is; names are written as they are.
             files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE" HEAD)
             printf '%s\n' "$files"
-            if grep -qE '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|rust-toolchain\.toml|deny\.toml|clippy\.toml|rustfmt\.toml)$' <<<"$files"; then
+            if grep -qE '^(\.github/workflows/ci\.yml|Cargo\.(toml|lock)|\.node-version|rust-toolchain\.toml|deny\.toml|clippy\.toml|rustfmt\.toml)$' <<<"$files"; then
               everything=true
             fi
           fi
@@ -269,6 +269,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -329,6 +333,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Rust cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -360,8 +368,8 @@ jobs:
         run: node --test web/stats/client.test.mjs web/stats/endpoint.test.mjs
       - name: The Workers' tests
         run: node --test web/cloudflare/worker.test.mjs
-      # The runner's own Node is enough: Playwright's version is pinned by the lockfile, and only
-      # the headless shell of Chromium is installed, with the system libraries it needs.
+      # Playwright's version is pinned by the lockfile, and only the headless shell of Chromium is
+      # installed, with the system libraries it needs.
       - name: Install the smoke test
         run: |
           npm ci --prefix web/smoke --no-audit --no-fund
@@ -437,6 +445,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Where our llc lives
         # Outside the checkout, in the runner's temporary folder.
         run: |
@@ -635,6 +647,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Install SDCC and zsh
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh sdcc
       - name: Install Zola
