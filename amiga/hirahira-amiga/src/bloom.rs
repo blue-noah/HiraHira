@@ -17,7 +17,7 @@
 //! it lets go of its petals, and the colours fade towards the veil only after the last one,
 //! reaching it at 35/36 of the gust, when the core removes the flowers. Stronger at every link of
 //! the chain. Only one group at a time: if the previous one still has cells in the
-//! reserved colours, the next one stays still in its own colours until they are freed (`app.rs`).
+//! reserved colours, the next one stays still in its own colours until they are freed (`app/blooming.rs`).
 //!
 //! **The light of the rare blossom** (ADR 0042). While one is in the field the last reserved colour is
 //! its gold, which breathes ([`RARE_SLOT`], [`breath`]), and a bloom has the other five.

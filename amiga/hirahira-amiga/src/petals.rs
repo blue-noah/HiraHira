@@ -7,7 +7,7 @@
 //!
 //! **The colours.** A single sprite has three colours, slots 4 × (n / 2) + 1–3 of the even bank
 //! (224–239, [`crate::sprites::SPARE`]): the channel has the petals of one kind of flower, or of
-//! the frost, in its tones (`app.rs`). With the hires screen the other channels serve the pair,
+//! the frost, in its tones (`app/blooming.rs`). With the hires screen the other channels serve the pair,
 //! or stay free for later: if a new group is of another kind, the earlier petals end.
 //!
 //! **The gold** (ADR 0042): when a rare blossom is born or gathered the petals in flight turn to the

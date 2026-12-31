@@ -165,7 +165,7 @@ GAME_CPU := M68020
 # bitcode.
 GAME_TARGET := $(GAME)/target-o$(GAME_OPT_LEVEL)-$(shell echo '$(GAME_CPU) $(GAME_RUSTFLAGS)' | cksum | cut -d ' ' -f 1)
 GAME_RELEASE := $(GAME_TARGET)/$(RUST_TARGET)/release/build
-# The stack: 12 KB, as the game asks (hirahira-amiga/src/app.rs).
+# The stack: 12 KB, as the game asks (hirahira-amiga/src/start.rs).
 GAME_STACK := 12288
 GAME_ARGS ?=
 # The machine of game-run and game-demo: the A1200 with the 68030, or the stock one with
