@@ -69,13 +69,19 @@ jobs:
             echo "The CI did not build $ARTIFACT: nothing to publish"
           fi
       - name: Checkout
-        # Only the Workers' folder: their configuration and their code.
+        # The Workers' folder, with their configuration and their code, and the files of the root.
         if: steps.package.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           sparse-checkout: web/cloudflare
           persist-credentials: false
+      - name: Node
+        if: steps.package.outputs.present == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - name: Download the package
         if: steps.package.outputs.present == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
