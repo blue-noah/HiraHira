@@ -54,23 +54,27 @@ test("the endpoint of the statistics answers on the main site only", async () =>
   assert.equal((await ask(files, refused)).status, 404);
 });
 
-test("the configurations leave the paths without a file to the code, and keep no logs", async () => {
-  for (const [site, code, folder] of [["main", "worker.js", "dist"], ["amiga", "files.js", "dist-amiga"], ["msx", "files.js", "dist-msx"]]) {
-    const toml = await read(`${site}.toml`);
-    assert.ok(toml.includes(`main = "${code}"`) && toml.includes(`directory = "./${folder}"`) && toml.includes('binding = "ASSETS"'), site);
-    assert.ok(!/^not_found_handling/m.test(toml), `${site}: Cloudflare would answer by itself, with the headers of the path`);
-    assert.ok(toml.includes("[observability]\nenabled = false"), site);
+test("the configuration leaves the paths without a file to the code, and keeps no logs", async () => {
+  const config = await read("cloudflare.config.ts");
+  const folders = await read("vite.config.js");
+  for (const [site, name, code, domain, folder] of [
+    ["main", "hirahira", "worker.js", "hirahira", "dist"],
+    ["amiga", "hirahira-amiga", "files.js", "amiga.hirahira", "dist-amiga"],
+    ["msx", "hirahira-msx", "files.js", "msx.hirahira", "dist-msx"],
+  ]) {
+    assert.ok(config.includes(`${site}: { name: "${name}", entrypoint: "${code}", domain: "${domain}.keepcalm.fun" }`), site);
+    assert.ok(folders.includes(`${site}: "${folder}"`), site);
   }
-  assert.ok((await read("main.toml")).includes('run_worker_first = ["/api/*"]'));
+  assert.ok(config.includes("ASSETS: bindings.assets()"));
+  assert.ok(!config.includes("notFoundHandling"), "Cloudflare would answer by itself, with the headers of the path");
+  assert.ok(config.includes("observability: { enabled: false }"));
+  assert.ok(config.includes('main ? { runWorkerFirst: ["/api/*"] } : {}'));
 });
 
-test("a site is on its domain or on workers.dev, never on both", async () => {
-  for (const [site, domain] of [["main", "hirahira"], ["amiga", "amiga.hirahira"], ["msx", "msx.hirahira"]]) {
-    const toml = await read(`${site}.toml`);
-    const moved = toml.includes(`routes = [{ pattern = "${domain}.keepcalm.fun/*", zone_name = "keepcalm.fun" }]`);
-    assert.equal(/^routes/m.test(toml), moved, `${site}: another domain`);
-    assert.ok(toml.includes(`workers_dev = ${!moved}\n`), site);
-  }
+test("a site is on its domain, and not on workers.dev too", async () => {
+  const config = await read("cloudflare.config.ts");
+  assert.ok(config.includes('triggers: [triggers.fetch({ pattern: `${site.domain}/*`, zone: "keepcalm.fun" })]'));
+  assert.ok(config.includes("workersDev: false") && config.includes("previewUrls: false"));
 });
 
 test("the headers have what Pages added by itself, and no path sets one twice", async () => {

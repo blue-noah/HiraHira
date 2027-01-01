@@ -123,7 +123,7 @@ jobs:
             # out: the game includes some of its files and is crunched by it, and it writes the data
             # of the pages. The maps of the disks are drawn from the real ones here alone. The licences
             # of the fonts are published too.
-            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^assets/fonts/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(audio|controls|core|game|garden)/|^crates/hirahira_assets/(Cargo\.toml$|src/([^/]+$|amiga/|site/))|^web/site/(fonts/(newsreader|hanken-grotesk|shippori-mincho)|favicon\.svg$)|^web/worker/|^web/smoke/((offline-player|serve)\.mjs|package.*\.json)$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml|amiga(-plates|_files)\.py)$|^web/cloudflare/(amiga\.toml|files\.js|(visits|policy)\.mjs)$|^\.github/actions/zola/')"
+            echo "amiga-site=$(has '^amiga/|^assets/build/amiga/|^assets/fonts/|^web/amiga/|^site/(content|styles|templates)/amiga/|^crates/hirahira_(audio|controls|core|game|garden)/|^crates/hirahira_assets/(Cargo\.toml$|src/([^/]+$|amiga/|site/))|^web/site/(fonts/(newsreader|hanken-grotesk|shippori-mincho)|favicon\.svg$)|^web/worker/|^web/smoke/((offline-player|serve)\.mjs|package.*\.json)$|^scripts/(build-amiga-site\.sh|offline\.py|amiga-player\.toml|amiga(-plates|_files)\.py)$|^web/cloudflare/(cloudflare\.config\.ts|vite\.config\.js|package.*\.json|files\.js|(visits|policy)\.mjs)$|^\.github/actions/zola/')"
             # The pages are written from the game's data, the keys included, and their plates from the
             # renderer, the Amiga's painting and the numbers in the decisions; the statistics' script
             # and endpoint share the game's lists (ADR 0034). The tests of the pages compare them with
@@ -134,7 +134,7 @@ jobs:
             echo "msx=$(has "$converter"'|^msx/|^amiga/rust-core/|^assets/art/(backgrounds|pixel)/|^assets/build/amiga/cells/')"
             # The MSX site carries the ROM: the same, and the pages with their data. The map of the ROM is
             # compared with the real one here alone.
-            echo "msx-site=$(has "$converter"'|^msx/|^amiga/rust-core/|^assets/art/(backgrounds|pixel)/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^web/site/fonts/(newsreader|hanken-grotesk|shippori-mincho)|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py|msx-plates\.py)$|^web/cloudflare/(msx\.toml|files\.js|policy\.mjs)$|^\.github/actions/zola/')"
+            echo "msx-site=$(has "$converter"'|^msx/|^amiga/rust-core/|^assets/art/(backgrounds|pixel)/|^assets/build/amiga/cells/|^web/msx/|^site/(content|styles|templates)/msx/|^web/site/fonts/(newsreader|hanken-grotesk|shippori-mincho)|^web/smoke/((msx-player|offline-player|serve)\.mjs|package.*\.json)$|^web/worker/|^scripts/(build-msx-(site|player)\.sh|offline\.py|msx-plates\.py)$|^web/cloudflare/(cloudflare\.config\.ts|vite\.config\.js|package.*\.json|files\.js|policy\.mjs)$|^\.github/actions/zola/')"
             echo "deps=$(has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$')"
           } | tee -a "$GITHUB_OUTPUT"
 

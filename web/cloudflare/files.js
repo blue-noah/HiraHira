@@ -2,7 +2,7 @@
 // not know. Cloudflare serves the files by itself, without running this code: it runs only for a path
 // that matches no file.
 //
-// Cloudflare can answer with 404.html by itself too (`not_found_handling`), but it gives that answer
+// Cloudflare can answer with 404.html by itself too (`notFoundHandling`), but it gives that answer
 // the headers of the path: a file of /v/ asked for while a new version is being published would be
 // "not found" for a year in that browser. Here the answer is never kept.
 
