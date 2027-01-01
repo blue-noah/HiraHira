@@ -20,7 +20,7 @@ The facts below come from Cloudflare's documentation, read on 20 December 2026:
 
 ## Decision
 
-- **Visits: Cloudflare Web Analytics**, turned on in the dashboard for the two Pages projects. It uses no cookie and no local storage. The user turns it on; nothing in the repository changes for it.
+- **Visits: Cloudflare Web Analytics**, turned on in the dashboard for the two Pages projects. It uses no cookie and no local storage. The user turns it on; nothing in the repository changes for it. Since 1 January 2027 it counts every visit, also with Do Not Track or Global Privacy Control, which stop only the events below (ADR 0054).
 - **One event per game, all of it coarse.** The event has exactly these fields, in this order, and nothing else (`hirahira_game::stats::FIELDS`):
 
   | Field | What it says |

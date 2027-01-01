@@ -344,7 +344,8 @@ test("the statistics' script and the endpoint share the game's lists, and the pa
   assert.equal(script.VERSION, game.version);
   const told = await read("web/site/statistics.html");
   for (const field of [...script.FIELDS.slice(1), ...script.OPENING_FIELDS.slice(1)]) assert.ok(told.includes(`<li><code>${field}</code>: `), field);
-  assert.ok(told.includes("Do Not Track</em> or <em>Global Privacy Control</em>, nothing is sent"));
+  assert.ok(told.includes("Do Not Track</em> or <em>Global Privacy Control</em>, none of these notes is sent"));
+  assert.ok(told.includes("Cloudflare Web Analytics counts all of them, without cookies"));
 });
 
 test("every check of the status page has its probe", () => {
