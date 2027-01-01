@@ -20,10 +20,10 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 
 ## Decision
 
-- **Three Workers,** `hirahira`, `hirahira-amiga` and `hirahira-msx`, configured in `web/cloudflare/main.toml`, `amiga.toml` and `msx.toml`. The deploy workflow publishes the packages the CI built, as before.
+- **Three Workers,** `hirahira`, `hirahira-amiga` and `hirahira-msx`, configured in `web/cloudflare/cloudflare.config.ts`, one for each mode. The deploy workflow publishes the packages the CI built, as before.
 - **Files are served without running any code.** The code runs in two cases:
   - `/api/*` on the main site: `worker.js` calls the endpoint of ADR 0034, unchanged, with the same two datasets;
-  - a path that matches no file: `files.js` answers with the site's `404.html`, status 404 and `Cache-Control: no-store`. `not_found_handling` stays unset for this reason.
+  - a path that matches no file: `files.js` answers with the site's `404.html`, status 404 and `Cache-Control: no-store`. `notFoundHandling` stays unset for this reason.
 - **`_headers` says what Pages added by itself,** and the types that are not known. `Access-Control-Allow-Origin` is left out: no page reads another site's files.
 - **No logs** (`observability` off): they would hold the address of who calls the endpoint.
 - **In two steps.** First the Workers are published next to the Pages projects, on their `workers.dev` addresses, which search engines are told to skip. When they have been checked there, the domains move one at a time, the MSX site first and the main one last. The Pages projects stay for a while, as the way back.
@@ -32,6 +32,8 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 - **The domains move with a route,** `<domain>/*`: the DNS does not change, so there is no moment without a site, and removing the route goes back to Pages. The DNS record still leads to the Pages project, which no longer answers. Before a Pages project is deleted, its domain has to become a custom domain of the Worker: its record is deleted by hand, then the Worker is published.
 
 The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site and the main one followed on the same day.
+
+Since 1 January 2027 the deploy uses `cf`, the tool Cloudflare now recommends, instead of Wrangler. `cf` publishes what a build tool has put together, so Cloudflare's Vite plugin copies the package next to its Worker, without changing it: `cf build --mode amiga`, then `cf deploy --prebuilt`. The versions are in `web/cloudflare/package-lock.json`.
 
 ## Consequences
 

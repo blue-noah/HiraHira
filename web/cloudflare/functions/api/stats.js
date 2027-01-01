@@ -1,7 +1,7 @@
 // POST /api/stats: HiraHira's anonymous play statistics (ADR 0034), run by the Worker
 // of the main site. It accepts two small events, a game played and the game's page opened (ADR 0043),
 // each with a fixed set of coarse fields and nothing else, and writes them to Workers Analytics Engine
-// through the STATS and OPENINGS bindings (web/cloudflare/main.toml).
+// through the STATS and OPENINGS bindings (web/cloudflare/cloudflare.config.ts).
 //
 // It never reads, nor stores, the IP address, the User-Agent, cookies or anything that could tell
 // one player from another: only the event's own fields are written. A request with Do Not Track

@@ -31,6 +31,7 @@ site/data/amiga-plates.json
 site/data/msx-plates.json
 __pycache__/
 
-# The packages the deploy workflow downloads for the Workers (ADR 0054), and what wrangler keeps.
+# The packages the deploy workflow downloads for the Workers (ADR 0054), and what cf installs and builds.
 /web/cloudflare/dist*/
-/web/cloudflare/.wrangler/
+/web/cloudflare/.cloudflare/
+/web/cloudflare/node_modules/
