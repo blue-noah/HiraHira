@@ -33,10 +33,12 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 
 The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site and the main one followed on the same day.
 
+On 1 January 2027 `hirahira.keepcalm.fun` became a custom domain of its Worker, for the certificates. Those of the three domains belonged to the Pages projects, which renew them with a file that the certificate authority asks for under `/.well-known/acme-challenge/`, and since the domains moved the Worker answers there, with a 404. The zone's own certificate covers only one level, so Amiga and MSX would have been left without one in February. With the custom domain Cloudflare issued one certificate for `hirahira.keepcalm.fun` and `*.hirahira.keepcalm.fun`, which it renews through the DNS. The old record, a CNAME to `hirahira.pages.dev`, had to be deleted first. The Amiga and MSX domains keep their route and their record: do not delete their Pages projects before giving them a record of their own, and do not take the custom domain away from the main Worker.
+
 Since 1 January 2027 the deploy uses `cf`, the tool Cloudflare now recommends, instead of Wrangler. `cf` publishes what a build tool has put together, so Cloudflare's Vite plugin copies the package next to its Worker, without changing it: `cf build --mode amiga`, then `cf deploy --prebuilt`. The versions are in `web/cloudflare/package-lock.json`.
 
 ## Consequences
 
 - `web/cloudflare/worker.test.mjs` tries the code with a mock of the files, and checks that the configurations and the headers keep what it counts on.
 - A missing path now counts as a Worker request, among the 100,000 a day of the free plan that the endpoint already uses. Files do not count.
-- Going back means removing the route: the Pages project answers again, with the last version it was given. To publish there again, the deploy of ADR 0015 is in the history of `.github/workflows/deploy.yml`.
+- Going back means removing the route, and for the main site the custom domain too, with the CNAME to `hirahira.pages.dev` put back: the Pages project answers again, with the last version it was given. To publish there again, the deploy of ADR 0015 is in the history of `.github/workflows/deploy.yml`.
