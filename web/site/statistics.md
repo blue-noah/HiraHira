@@ -37,6 +37,6 @@ Games longer than 600 minutes count as 600. The Amiga and MSX sites send only ho
 - Your browser's full User-Agent, or your GPU's full name: only the families and major versions above.
 - Your initials, your high scores or your settings.
 
-If your browser sends *Do Not Track* or *Global Privacy Control*, nothing is sent. The Mac app sends nothing unless you turn on **Statistics** in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine; visits to these pages are counted by Cloudflare Web Analytics, which uses no cookies.
+If your browser sends *Do Not Track* or *Global Privacy Control*, none of these notes is sent. The Mac app sends nothing unless you turn on **Statistics** in its menu. The notes are kept for three months, in Cloudflare Workers Analytics Engine. Visits to these pages are another count: Cloudflare Web Analytics counts all of them, without cookies.
 
 This page: <https://hirahira.keepcalm.fun/statistics>
