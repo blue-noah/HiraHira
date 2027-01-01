@@ -7,7 +7,8 @@
       <ul class="sites">
         <li><a href="https://hirahira.keepcalm.fun/">The atlas</a></li>
         <li><a href="{{ machine.other.address }}">{{ machine.other.name }}</a></li>
-      </ul>
+{% if japanese is defined %}        <li><a href="{{ japanese }}" hreflang="ja" lang="ja">日本語</a></li>
+{% endif %}      </ul>
       <button class="menu-button" type="button" popovertarget="site-menu">Contents</button>
       <div id="site-menu" popover aria-label="Contents">
         <div>
@@ -28,7 +29,8 @@
             <li><a href="https://hirahira.keepcalm.fun/">The atlas, for browser and Mac</a></li>
             <li><a href="{{ machine.other.address }}">HiraHira for the {{ machine.other.name }}</a></li>
             <li><a href="https://hirahira.keepcalm.fun/statistics">Statistics</a></li>
-          </ul>
+{% if japanese is defined %}            <li><a href="{{ japanese }}" hreflang="ja" lang="ja">日本語</a></li>
+{% endif %}          </ul>
         </div>
       </div>
     </nav>

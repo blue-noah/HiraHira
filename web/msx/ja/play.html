@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira（ひらひら）MSX版をブラウザで遊ぶ</title>
+  <meta name="description" content="V9968対応のMSX版HiraHiraを、ブラウザ上のMSXエミュレーターwebBlueMSX+とフリーのC-BIOSで遊べます。">
+  <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/ja/play">
+  <meta name="robots" content="noindex, follow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+
+  <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+    @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+    @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+    @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+    @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+    @layer tokens, base, layout, components, motion, forced, print;
+
+    @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
+
+    @layer tokens {
+      :root {
+        color-scheme: light dark;
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
+
+        --text: "Newsreader", "Text fallback", Georgia, serif;
+        --display: "Newsreader Display", "Display fallback", Georgia, serif;
+        --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+        --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+        --side: clamp(1.15rem, 5vw, 9rem);
+        --rise: clamp(4rem, 8vw, 11rem);
+        --bar: 3.4rem;
+      }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
+      }
+    }
+    @layer base {
+      *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      [hidden] { display: none !important; }
+      html {
+        font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); -webkit-text-size-adjust: 100%;
+      }
+      @media (width > 160rem) { html { font-size: 0.82vw; } }
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body { margin: 0; overflow-x: clip; }
+      h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+      img, svg { display: block; max-width: 100%; height: auto; }
+      p, li, dd, td { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+      h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+      h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+      h3, h4 { font: 600 1em/1.35 var(--label); }
+      strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+      code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
+      kbd {
+        display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+        font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
+      }
+      [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+      main:focus { outline: none; }
+    }
+
+    @layer layout {
+      .wrap { padding-inline: var(--side); }
+      section { padding: var(--rise) var(--side); }
+      section + section { border-top: 1px solid var(--line); }
+    }
+
+    @layer components {
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
+      .skip-link {
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+        &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+        &:hover { color: var(--page); }
+      }
+
+      header.top {
+        position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+        & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+        & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+        & .brand { font-weight: 600; margin-right: auto; }
+        & nav { display: flex; align-items: center; gap: inherit; }
+        & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+        & .play { font-weight: 600; padding-left: 0.6em; }
+        & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+        & :focus-visible { outline-offset: -4px; }
+      }
+      @media (width < 48rem) { header.top .numerals { display: none; } }
+
+      #site-menu {
+        position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+        margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+        & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+        & ul { list-style: none; padding: 0; }
+        & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+        & li span { flex: 0 0 1.8rem; color: var(--soft); }
+        &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
+      }
+
+      .button {
+        display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+        text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+        &:hover { background: var(--rose); color: var(--page); }
+      }
+      .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+      .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+      .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+      .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+      table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+      caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+      thead th { border: 0; color: var(--soft); }
+      tbody th { font: inherit; }
+      @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+      td:has(kbd) { line-height: 1.9; }
+
+      footer {
+        border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+        & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
+      }
+    }
+
+    @layer forced {
+      @media (forced-colors: active) {
+        .button, .skip-link { border: 1px solid; }
+        header.top, [popover] { border-color: CanvasText; }
+      }
+    }
+
+    @layer print {
+      @media print {
+        :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+        html { font-size: 10.5pt; background: none; }
+        header.top, .skip-link, footer, .button, .slide { display: none !important; }
+        .no { break-after: avoid; }
+        section, figure, li, tr, dd { break-inside: avoid; }
+        section { break-inside: auto; }
+        h2, h3, dt { break-after: avoid; }
+      }
+    }
+
+    @page { margin: 16mm; }
+    @layer layout {
+      .cover {
+        display: grid; grid-template-columns: minmax(18rem, 5fr) 8fr; gap: 4vw; align-items: center;
+        padding: clamp(2rem, 4vw, 6rem) 0 clamp(4rem, 8vw, 10rem) var(--side); min-height: calc(100svh - var(--bar));
+        & figure img { width: 100%; height: min(82svh, 70vw); object-fit: cover; object-position: 38% 50%; }
+      }
+      .guide {
+        display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start;
+        & > .head { display: grid; gap: 1.2rem; }
+        & > .body { display: grid; gap: 2.2rem; }
+      }
+      .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
+      .guide > .body, .stack > .body { container: body / inline-size; }
+      .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
+      .plate {
+        display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 9rem); align-items: start;
+        & > figure { position: sticky; top: calc(var(--bar) + 1.6rem); display: grid; gap: 1.6rem; }
+        &:not(.flip) > figure { order: -1; }
+      }
+      .text { display: grid; gap: 1.15em; max-width: 40em; }
+      .wide > h2 { margin-block: 0.15em 0.5em; }
+      figcaption { margin-top: 0.7rem; }
+      @media (width < 64rem) {
+        .cover, .guide, .plate, .stack > .head { grid-template-columns: minmax(0, 1fr); }
+        .plate { gap: 1.15em; }
+        .plate > .text { display: contents; }
+        .plate > .text > * { order: 2; }
+        .plate > .text > :is(.no, h2) { order: 0; }
+        .plate > figure, .plate:not(.flip) > figure { position: static; order: 1; margin-block: 1rem; }
+        .cover {
+          padding-inline: 0; min-height: 0;
+          & > div { padding-inline: var(--side); }
+          & figure img { height: auto; aspect-ratio: 4 / 3; }
+        }
+      }
+    }
+
+    @layer components {
+      .cover {
+        & .ja { color: var(--rose); letter-spacing: 0.45em; margin-bottom: 1.1em; }
+        & h1 span { display: block; font: italic 400 clamp(1.5rem, 0.9rem + 1.6vw, 3rem)/1.2 var(--text); letter-spacing: 0; margin-block: 0.7em 0.7em; }
+        & .do { margin-top: 1.9em; }
+        & .cap { margin-top: 1.2em; }
+      }
+      .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
+      .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+        @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
+        & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+        & figcaption strong { display: block; } }
+      .tables { border-bottom: 1px solid var(--line); container: body / inline-size; }
+      details {
+        border-top: 1px solid var(--line);
+        & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
+        & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
+        & thead th { padding-top: 0; }
+      }
+      pre { margin: 0; background: var(--leaf); border: 1px solid var(--line); padding: 1.2em 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; & code { font-size: 0.8em; } }
+      .crisp { image-rendering: pixelated; width: 100%; }
+      .columns { columns: 2 19rem; column-gap: clamp(2rem, 4vw, 6rem); margin-top: 2rem; & p { break-inside: avoid; margin-bottom: 1.15em; } }
+      .end h2 { max-width: 9em; }
+    }
+
+    @layer components { @container body (width < 15em) { th, td { overflow-wrap: anywhere; padding-right: 0.4rem; } } }
+
+    @layer print {
+      @media print {
+        .cover, .guide { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
+        .cover figure img { height: 8cm; }
+        details::details-content { display: block; content-visibility: visible; }
+      }
+    }
+    @layer layout {
+      .cover.machine {
+        padding-right: var(--side);
+        & figure { width: min(100%, 109svh); justify-self: end; }
+        & figure img { width: 100%; height: auto; aspect-ratio: var(--ratio); }
+      }
+      .files, .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.6rem clamp(2rem, 4vw, 6rem); }
+      .files > *, .ways > * { display: grid; gap: 0.8em; align-content: start; justify-items: start; }
+      @media (width < 64rem) {
+        .cover.machine { padding-right: 0; & figure { width: 100%; } & figure img { aspect-ratio: var(--ratio); } }
+      }
+    }
+
+    @layer components {
+      .brand small { font: 500 0.86em/1 var(--label); color: var(--soft); margin-left: 0.45em; white-space: nowrap; }
+      header.top .sites { display: flex; gap: inherit; list-style: none; padding: 0; & a { padding-inline: 0.6em; font: 500 0.95em/1 var(--label); } }
+      @media (width < 48rem) { header.top .sites { display: none; } }
+      @media (width < 22rem) { .brand small { display: none; } }
+
+      #seasons > .lead { margin-top: 1.2rem; }
+      .stack > .body { display: grid; gap: 1.4rem; }
+      .shots.machine { margin-top: 2.4rem; }
+      .shots.machine img { height: auto; aspect-ratio: var(--ratio); }
+      @media (width >= 80rem) { .cover.machine img { image-rendering: pixelated; } }
+      @media (width >= 160rem) { .shots.machine img { image-rendering: pixelated; } }
+
+      main a, footer a { overflow-wrap: anywhere; }
+      .note { font-size: 0.93em; line-height: 1.5; color: var(--soft); max-width: 46em; }
+      .ways ol { padding-left: 1.3em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+      .ways pre { width: 100%; }
+      .keys { white-space: nowrap; }
+      .files dl { display: grid; gap: 0.5em; & div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.8rem; } & dt { font: 500 0.92em/1.7 var(--label); color: var(--soft); } }
+      .files .sum { overflow-wrap: anywhere; }
+      @media (width < 30rem) { .files dl div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+    }
+
+    @layer print { @media print { .cover figure, #seasons, #browser { display: none !important; } .files > *, .ways > * { break-inside: avoid; } } }
+    @layer layout {
+      .player { padding-top: clamp(1.6rem, 3vw, 4rem); container: player / inline-size; }
+      .screen {
+        margin-block: 1.8rem 1.4rem; max-width: max(70rem, 150dvh); overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: #0e1417;
+        & iframe { display: block; width: 100%; height: min(calc(100dvh - 72px), var(--tall) + var(--buttons)); min-height: 320px; border: 0; }
+      }
+      .amiga { --tall: 75cqi; --buttons: 64px; }
+      .msx { --tall: 88cqi; --buttons: 64px; }
+      @container player (width < 560px) { .amiga { --buttons: 160px; } .msx { --buttons: 176px; } }
+    }
+
+    @layer components {
+      .player h1 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 5rem); line-height: 1.04; margin-bottom: 0.45em; }
+      @media (display-mode: standalone) {
+        .top, footer, .player h1, .player .lead { display: none !important; }
+        .player { padding: 0; & > .note { padding-inline: 1rem; } }
+        .screen { margin: 0; max-width: none; border: 0; border-radius: 0; & iframe { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+      }
+    }
+    @layer tokens {
+      :root {
+        --mincho: "Hiragino Mincho ProN", "Yu Mincho", "BIZ UDPMincho", "Noto Serif JP", "Noto Serif CJK JP", serif;
+        --gothic: "Hiragino Sans", "Yu Gothic", "BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+        --text: "Newsreader", var(--mincho);
+        --display: "Newsreader Display", var(--mincho);
+        --label: "Hanken Grotesk", var(--gothic);
+      }
+    }
+    @layer base {
+      html[lang="ja"] { font-family: var(--text); }
+      [lang="en"] { font-family: inherit; }
+      html { line-height: 1.85; line-break: strict; }
+      h1, h2 { letter-spacing: 0; word-break: auto-phrase; overflow-wrap: anywhere; }
+      h1 { line-height: 1.1; }
+      h2 { font-size: clamp(1.8rem, 1.2rem + 2.2vw, 4rem); line-height: 1.35; }
+      .lead { line-height: 1.8; }
+    }
+    @layer components {
+      .cover h1 span { font-style: normal; }
+      .keys { white-space: normal; }
+      .ja { font-family: var(--japanese); }
+    }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/ja/">HiraHira <small>MSX2++</small></a>
+    <nav aria-label="メイン">
+      <ul class="sites">
+        <li><a href="/play" hreflang="en" lang="en">English</a></li>
+      </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">目次</button>
+      <div id="site-menu" popover aria-label="目次">
+        <div>
+          <p class="group">この庭</p>
+          <ul>
+            <li><a href="/ja/#about">MSX版について</a></li>
+            <li><a href="/ja/#palettes">I. 季節ごとのパレット</a></li>
+            <li><a href="/ja/#sprite">II. 花ひとつ、128バイト</a></li>
+            <li><a href="/ja/#cartridge">III. 1メガバイトの中身</a></li>
+            <li><a href="/ja/#seasons">庭の一年</a></li>
+            <li><a href="/ja/#requirements">必要なもの</a></li>
+            <li><a href="/ja/#download">ダウンロード</a></li>
+            <li><a href="/ja/#run">動かし方</a></li>
+            <li><a href="/ja/#browser">ほかのバージョン</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">ほかの庭（英語）</p>
+          <ul>
+            <li><a href="https://hirahira.keepcalm.fun/">ブラウザ版とMac版</a></li>
+            <li><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版</a></li>
+            <li><a href="https://hirahira.keepcalm.fun/statistics">統計</a></li>
+            <li><a href="/play" hreflang="en" lang="en">This page in English</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+    <a class="play" href="/ja/play">遊ぶ</a>
+  </div>
+</header>
+
+
+<main id="main" tabindex="-1">
+  <section class="player">
+    <h1>HiraHira MSX版</h1>
+    <p class="lead">「Start」を押すと、フリーのC-BIOSとV9968カートリッジを備えたMSXが起動し、ゲームが始まります。キーボードで操作するには、画面をクリックしてください。ジョイスティックも使えます。タッチ画面では、画面の下にボタンが出ます。</p>
+    <div class="screen msx">
+      <iframe src="/player/index.html" title="webBlueMSX+で動くHiraHira。V9968を備えたMSXのエミュレーター" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
+    </div>
+    <p class="note">エミュレーターは、fuujii256さんの<a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>です。<a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>を非公式にブラウザへ移したもので、GNU GPL 2.0以降で公開されているフリーソフトウェアです。<a href="/player/licenses/">ライセンス</a>と<a href="/player/player-source.tar.xz">すべてのソース</a>もここにあります。このページの中で動き、何もインストールしません。ゲームの設定とベストスコアは、次に遊ぶときのためにブラウザに残ります。ページを離れるとき、表示していた時間を匿名で1回送ります。戻ってきて1分以上見ていた場合は、そのつどもう1回送ります（<a href="https://hirahira.keepcalm.fun/#statistics">送る内容</a>、英語）。Do Not TrackかGlobal Privacy Controlが有効なら、この記録は送りません。エミュレーターはまだ新しく、最近のブラウザと、速めのパソコンかスマートフォンが必要です。ROMは<a href="/ja/#run">ほかの環境</a>でも動きます。</p>
+  </section>
+
+  <section class="stack">
+    <h2>操作</h2>
+    <div class="body">
+      <table aria-label="操作">
+        <thead><tr><th scope="col">操作</th><th scope="col">キー</th><th scope="col">ジョイスティック</th></tr></thead>
+        <tbody>
+            <tr><th scope="row">左右に動かす</th><td><kbd>←</kbd> <kbd>→</kbd> ／ <kbd>A</kbd> <kbd>D</kbd></td><td>左 / 右</td></tr>
+            <tr><th scope="row">右回りに回す</th><td><kbd>↑</kbd> ／ <kbd>X</kbd> ／ <kbd>Space</kbd></td><td>ボタン1</td></tr>
+            <tr><th scope="row">左回りに回す</th><td><kbd>Z</kbd></td><td>ボタン2</td></tr>
+            <tr><th scope="row">早く落とす</th><td><kbd>↓</kbd> ／ <kbd>S</kbd></td><td>下</td></tr>
+            <tr><th scope="row">一時停止と再開</th><td><kbd>P</kbd></td><td>2つのボタンを同時に</td></tr>
+            <tr><th scope="row">ゲームをやめる（確認あり。YかQでやめる、NかEscで続ける）</th><td><kbd>Esc</kbd> ／ <kbd>Q</kbd></td><td></td></tr>
+            <tr><th scope="row">音のオン・オフ</th><td><kbd>M</kbd></td><td></td></tr>
+            <tr><th scope="row">メニューで項目を選ぶ</th><td><kbd>↑</kbd> <kbd>↓</kbd> ／ <kbd>W</kbd> <kbd>S</kbd></td><td>上 / 下</td></tr>
+            <tr><th scope="row">メニューで決定する（Play、Today、Settings、Scores）</th><td><kbd>Enter</kbd> ／ <kbd>Space</kbd></td><td>ボタン1</td></tr>
+            <tr><th scope="row">設定と日付で値を変える</th><td><kbd>←</kbd> <kbd>→</kbd> ／ <kbd>A</kbd> <kbd>D</kbd></td><td>左 / 右</td></tr>
+            <tr><th scope="row">メニューに戻る</th><td><kbd>Esc</kbd></td><td>ボタン2</td></tr>
+
+
+        </tbody>
+      </table>
+      <p class="note">設定とスコアは、カートリッジに保存するのと同じように、このブラウザに残ります。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Z80向けのRustで制作。このサイトでは<a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>で動きます。</span>
+    <span>オリジナル版は<a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a>で遊べます（英語）。<a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版</a>もあります（英語）。<a href="https://hirahira.keepcalm.fun/statistics">匿名の統計</a>（英語）</span>
+    <span>欧文書体は<a href="/licenses/Newsreader-OFL.txt">Newsreader</a>（Production Type）と<a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a>（Alfredo Marco Pradil）、表紙の「ひらひら」は<a href="/licenses/ShipporiMincho-OFL.txt">しっぽり明朝</a>（FONTDASU）、ゲーム内は<a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a>（Georg Duffner、Octavio Pardo）。いずれもSIL Open Font Licenseです。</span>
+  </div>
+</footer>
+
+<script>
+  // A link in the contents closes them, so that the section it leads to is not covered. Before
+  // printing, the pictures load, so the printed plates have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+
+<script type="module">
+  // As on the page in English: only how long this page was looked at, anonymously (ADR 0034).
+  import("/stats.js?v=284e799fd536").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
+</script>
+
+</body>
+</html>

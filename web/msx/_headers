@@ -21,6 +21,8 @@ https://:worker.:account.workers.dev/*
   Cache-Control: no-cache
 /404.html
   Cache-Control: no-cache
+/ja/*
+  Cache-Control: no-cache
 /rom/*
   Cache-Control: no-cache
 /player/*

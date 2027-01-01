@@ -28,9 +28,11 @@ cp $root/assets/fonts/OFL-ShipporiMincho.txt $out/licenses/ShipporiMincho-OFL.tx
   $sum hirahira.rom > SHA256SUMS)
 $root/scripts/site.sh msx $out $out/rom
 read -r sum name < $out/rom/SHA256SUMS
-grep -q "<code class=\"sum\">$sum</code>" $out/index.html || { print -u2 "the ROM's checksum is not in the page"; exit 1 }
+for page in $out/index.html $out/ja/index.html; do
+  grep -q "<code class=\"sum\">$sum</code>" $page || { print -u2 "the ROM's checksum is not in $page"; exit 1 }
+done
 
-# The play page frames the player from a folder named after its content, with the ROM: a page never meets
+# The play pages frame the player from a folder named after its content, with the ROM: a page never meets
 # the player, or the ROM, of another build, and the browser downloads them once (ADR 0052). The licences
 # and the source stay in /player/, with a copy of the player for whoever links it.
 files=(player/index.html player/bluemsx.js player/bluemsx.wasm player/bluemsx.data rom/hirahira.rom)
@@ -42,10 +44,12 @@ rm -f $build/player/index.html.bak
 version=$(cd $build && cat $files | shasum -a 256 | cut -c1-12)
 mv $build ${build:h}/$version
 build=${build:h}/$version
-sed -i.bak "s|src=\"/player/index\.html\"|src=\"/player-build/$version/player/\"|" $out/play.html
-rm -f $out/play.html.bak
+for page in $out/play.html $out/ja/play.html; do
+  sed -i.bak "s|src=\"/player/index\.html\"|src=\"/player-build/$version/player/\"|" $page
+  rm -f $page.bak
+  grep -q "/player-build/$version/" $page || { print -u2 "$page does not frame the player"; exit 1 }
+done
 [[ $(grep -o 'href="/player/' $build/player/index.html | wc -l) -eq 2 ]] || { print -u2 "the player's links have changed"; exit 1 }
-grep -q "/player-build/$version/" $out/play.html || { print -u2 "play.html does not frame the player"; exit 1 }
 $root/scripts/offline.py $out /player-build/$version/player/ /player-build/$version/player/bluemsx.{js,wasm,data} \
   /player-build/$version/rom/hirahira.rom
 node $root/web/cloudflare/policy.mjs $out

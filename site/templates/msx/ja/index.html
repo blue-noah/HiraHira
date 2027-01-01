@@ -1,0 +1,197 @@
+{% set game = load_data(path="data/game.json") -%}
+{% set seasons = load_data(path="data/seasons.toml") -%}
+{% set flowers = load_data(path="data/flowers.toml") -%}
+{% set msx = load_data(path="data/msx.toml") -%}
+{% set first = game.seasons[0] -%}
+{% set machines = load_data(path="data/machines.toml") -%}
+{% set machine = machines.msx -%}
+{% set english = "/" -%}
+{% set built = load_data(path="data/downloads.json") -%}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira（ひらひら）MSX版：V9968対応の花の落ちものパズル</title>
+  <meta name="description" content="花が舞い落ちる静かな落ちものパズル「HiraHira」のMSX版。V9968の256色パレットと15色スプライト、FM音源に対応。1MBのROMを無料でダウンロードでき、ブラウザでも遊べます。">
+  <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/ja/">
+  <link rel="alternate" hreflang="en" href="https://msx.hirahira.keepcalm.fun/">
+  <link rel="alternate" hreflang="ja" href="https://msx.hirahira.keepcalm.fun/ja/">
+  <link rel="alternate" hreflang="x-default" href="https://msx.hirahira.keepcalm.fun/">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+{% include "head.html" %}
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="HiraHira（ひらひら）MSX版">
+  <meta property="og:description" content="花が舞い落ちる静かな落ちものパズル。V9968の256色パレットと15色スプライト、FM音源に対応。無料です。">
+  <meta property="og:url" content="https://msx.hirahira.keepcalm.fun/ja/">
+  <meta property="og:image" content="https://msx.hirahira.keepcalm.fun{{ <address path="img/og-msx.jpg"/> }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MSX版HiraHiraの春。桜の木の絵を背に積もった花と、スコアを記した絵馬。openMSXの画面。">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "@id": "https://msx.hirahira.keepcalm.fun/#game",
+    "name": "HiraHira",
+    "alternateName": "ひらひら",
+    "url": "https://msx.hirahira.keepcalm.fun/ja/",
+    "description": "日本庭園を舞台にした、V9968対応MSXのための落ちものパズル。同じ花を{{ game.rules.group }}輪そろえて連鎖をつなぎ、四季をめぐります。",
+    "genre": "落ちものパズル",
+    "gamePlatform": "MSX2++ (V9968)",
+    "playMode": "SinglePlayer",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "image": "https://msx.hirahira.keepcalm.fun/img/og-msx.jpg"
+  }
+  </script>
+
+  <style>
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/parts", "atlas/machine", "atlas/machine-plates", "atlas/msx", "atlas/ja"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "msx/ja/header.html" %}
+
+<main id="main" tabindex="-1">
+
+  <div class="cover machine" style="--ratio: {{ machine.width }} / {{ machine.height }}" id="cover">
+    <div>
+      <p class="ja">ひらひら</p>
+      <h1>HiraHira <span>MSX版</span></h1>
+      <p class="lead">花がひらひらと舞い落ちる、静かな落ちものパズル。MSXの新しい映像チップV9968のために作り直しました。自由に選んだ256色で描いた日本庭園、15色のスプライトの花、そしてFM音源の音楽。1本のROMに収めて、無料で公開しています。</p>
+      <p class="do"><a class="button" href="/ja/play">ブラウザで遊ぶ</a> <a href="#download">ROMをダウンロード</a></p>
+      <p class="cap">V9968を備えたMSX2+、またはそのエミュレーター用 · 1MB メガROM、ASCII16 · ゲーム内の文字は英語です</p>
+    </div>
+    <figure><img src="{{ <address path="img/msx-spring.webp"/> }}" width="{{ machine.width }}" height="{{ machine.height }}" alt="MSX版HiraHiraの春の画面。花の積もる盤面の左に掛け軸、右に次の花とスコアを記した絵馬がある。" fetchpriority="high"></figure>
+  </div>
+
+  <section id="about" class="stack">
+    <div class="head">
+      <h2>MSX版について</h2>
+      <p class="lead">パソコン版やブラウザ版と同じゲームです。盤面は横{{ game.rules.columns }}列、縦{{ game.rules.rows }}段。2輪ずつ舞い落ちる花を、同じ種類で{{ game.rules.group }}輪つなげると咲いて消えます。連鎖、霜、そして日本庭園の四季。ルールは同じRustのコードを、Z80向けにコンパイルしたものです。同じ種と同じ操作からは、最後の1輪まで同じゲームになります。</p>
+    </div>
+    <div class="rows">
+        <div><h3>生きている庭</h3><p>2輪の花は揺れながら落ち、咲けば花びらが舞います。風が吹けば積もった花がなびき、背景には光がゆらぎます。季節は霧の中で次の季節へ移ります。</p></div>
+        <div><h3>今日の庭</h3><p>100組の花。同じ日なら、MSXでもブラウザでも、だれもが同じ並びで遊べます。日付はMSXの時計が示すので、確かめて始めます。</p></div>
+        <div><h3>FM音源</h3><p>季節ごとの音楽をMSX-MUSICで奏でます。和音の音色は専用に作りました。効果音はPSGです。MSX-MUSICがなければ、すべてPSGで鳴らします。</p></div>
+        <div><h3>50Hzと60Hz</h3><p>どちらでもゲームの速さは同じです。MSX標準の3.58MHzのZ80で動きます。</p></div>
+        <div><h3>Z80でRust</h3><p>ゲームはRustで書きました。アセンブラは、特に速さが必要なループだけです。確認用の対局は、パソコン版とまったく同じ結果になります。</p></div>
+      </div>
+  </section>
+
+{% include "msx/ja/plates.html" %}
+
+  <section id="seasons">
+    <h2>庭の一年</h2>
+    <p class="lead">MSXの画面で見る四季です。V9968をエミュレートするopenMSXで撮影しました。開発と動作確認にも、このopenMSXを使っています。季節ごとに背景画と6種の花があり、花は全部で{{ (game.seasons | length) * (first.flowers | length) }}種です。</p>
+    <div class="shots machine" style="--ratio: {{ machine.width }} / {{ machine.height }}">
+{% for season in game.seasons %}{% set note = seasons[season.slug] %}{% set picture = "img/msx-" ~ season.slug ~ ".webp" %}        <figure><img src="{{ <address path={picture}/> }}" width="{{ machine.width }}" height="{{ machine.height }}" alt="MSX版HiraHiraの{{ note.kanji }}の画面。季節の背景画の前に花の盤面がある。" loading="lazy"><figcaption><strong>{{ note.kanji }}</strong>{% for flower in season.flowers %}{% if not loop.first %}、{% endif %}{{ flowers[flower.slug].kanji }}{% endfor %}</figcaption></figure>
+{% endfor %}    </div>
+  </section>
+
+  <section id="requirements" class="stack">
+    <div class="head">
+      <h2>必要なもの</h2>
+    </div>
+    <div class="body">
+      <table aria-label="必要な環境">
+        <tbody>
+            <tr><th scope="row">本体</th><td>V9968を備えたMSX2+。V9968は、HRA!さんによるV9958の上位互換チップです。本体に内蔵されていても、2つ目の映像チップとしてカートリッジで追加しても動きます。それ以外のMSXでは、メッセージを表示して止まります。</td></tr>
+            <tr><th scope="row">カートリッジ</th><td>1MBのASCII16メガROMに対応したフラッシュカートリッジ、またはエミュレーター。</td></tr>
+            <tr><th scope="row">音源</th><td>FM音源の音楽にはMSX-MUSIC（OPLL）。ほとんどのMSX2+が備えています。PSGだけでも遊べます。</td></tr>
+            <tr><th scope="row">操作</th><td>キーボード、またはポート1につないだ2ボタンのジョイスティック。ジョイスティックだけでも遊べます。2つのボタンを同時に押すと一時停止と再開、一時停止中にボタン2を押し続けるとゲームをやめます。</td></tr>
+            <tr><th scope="row">保存</th><td>設定とベストスコアは、ゲームから書き込めるフラッシュを持つASCII16-Xマッパーのカートリッジ、それに対応したエミュレーター、そしてこのサイトのブラウザ版で保存されます。ほかのカートリッジでは、電源を切ると消えます。どちらなのかは、スコア画面に表示されます。</td></tr>
+          </tbody>
+      </table>
+    </div>
+    <div class="tables">
+    <details>
+      <summary>キーボードとジョイスティックの操作一覧 <small>ゲーム、メニュー、設定のすべての操作</small></summary>
+      <table aria-label="キーボードとジョイスティックの操作一覧">
+        <thead><tr><th scope="col">操作</th><th scope="col">キー</th><th scope="col">ジョイスティック</th></tr></thead>
+        <tbody>
+{% include "msx/ja/control-rows.html" %}
+        </tbody>
+      </table>
+    </details>
+    </div>
+  </section>
+
+  <section id="download" class="stack">
+    <div class="head">
+      <h2>ダウンロード</h2>
+      <p class="lead">カートリッジのROMイメージ1本です。このページを公開するのと同じ自動処理で、ゲームのソースから作られます。</p>
+    </div>
+    <div class="files">
+        <article>
+          <h3>カートリッジ</h3>
+          <p>ゲームのすべて。四季と、その音楽と効果音。</p>
+          <dl>
+            <div><dt>ファイル</dt><dd><code>hirahira.rom</code></dd></div>
+            <div><dt>マッパー</dt><dd>ASCII16</dd></div>
+            <div><dt>サイズ</dt><dd>1 048 576 バイト（1&nbsp;MiB）</dd></div>
+            <div><dt>SHA-256</dt><dd>{% if built["hirahira.rom"] %}<code class="sum">{{ built["hirahira.rom"] }}</code>{% else %}<a href="/rom/SHA256SUMS">SHA256SUMS</a>に記載{% endif %}</dd></div>
+          </dl>
+          <p><a class="button" href="/rom/hirahira.rom" download>hirahira.romをダウンロード</a></p>
+        </article>
+    </div>
+    <p class="note">正しくダウンロードできたかは、上のSHA-256と比べて確かめられます。macOSでは<code>shasum -a 256 hirahira.rom</code>、Linuxでは<code>sha256sum hirahira.rom</code>、WindowsのPowerShellでは<code>Get-FileHash hirahira.rom</code>です。同じ値は<a href="/rom/SHA256SUMS">SHA256SUMS</a>にもあります。</p>
+  </section>
+
+  <section id="run" class="stack">
+    <div class="head">
+      <h2>動かし方</h2>
+      <p class="lead">V9968は新しく、まだ珍しいチップです。今いちばん確実なのは、V9968に対応したエミュレーターです。<a href="/ja/play">このサイトでも1つ動いています</a>。手元のパソコンやMSXで動かすには、次のようにします。</p>
+    </div>
+
+    <div class="ways">
+      <article>
+        <h3>V9968対応のopenMSX</h3>
+        <p>公式のopenMSXは、まだV9968に対応していません。対応しているのはbuppu3さんのフォークです。macOS、Linux、Windowsで、ソースの<code>msx2pp</code>ブランチからビルドします。<a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
+        <ol>
+          <li>説明に従ってビルドします。フリーのBIOS「C-BIOS」が含まれているので、実機のROMは必要ありません。</li>
+          <li>V9968カートリッジを挿したMSX2+として起動します。</li>
+        </ol>
+        <pre><code>openmsx -machine C-BIOS_MSX2+ \
+  -ext HRA_V9968 \
+  -carta hirahira.rom \
+  -romtype ASCII16-X</code></pre>
+        <p class="note">この構成には映像チップが2つあります。違うほうの画面が出たら、F10<span class="keys">（Macでは<kbd>Cmd</kbd> <kbd>L</kbd>）</span>でコンソールを開き、<code>set videosource V9968</code>と入力してください。</p>
+        <p class="note">openMSXは、ゲーム本体も含めたカートリッジ全体をファイルに保存し、スコアもそこに残ります。新しいバージョンをダウンロードしたら、openMSXのフォルダーにある<code>persistent/roms/hirahira.rom</code>を削除してください。残しておくと古いバージョンが起動します。スコアも一緒に消えます。</p>
+      </article>
+
+      <article>
+        <h3>MSXの実機</h3>
+        <ol>
+          <li>1MBのASCII16メガROMに対応したフラッシュカートリッジにROMを書き込みます。ASCII16-Xのカートリッジなら、スコアも保存されます。</li>
+          <li>V9968がカートリッジの場合は、そのカートリッジの映像出力に画面をつなぎます。</li>
+          <li>電源を入れると、ゲームが自動で始まります。</li>
+        </ol>
+        <p class="note">これまでの動作確認はエミュレーターだけで、実機ではまだ試していません。V9968の設計は公開されています。データブックとカートリッジの資料は<a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>にあります。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="browser" class="guide">
+    <h2>ほかのバージョン</h2>
+    <div class="body">
+      <p>オリジナル版はブラウザで遊べます。タイトル画面の池、より多くの設定、タッチ操作があります。Amiga版も、ブラウザ上のエミュレーターで遊べます。どちらのページも英語です。</p>
+      <p class="do"><a class="button" href="https://hirahira.keepcalm.fun/play">オリジナル版で遊ぶ</a></p>
+      <p class="note"><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版のページ</a></p>
+    </div>
+  </section>
+
+</main>
+
+{% include "msx/ja/footer.html" %}
+
+</body>
+</html>

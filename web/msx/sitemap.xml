@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://msx.hirahira.keepcalm.fun/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2027-01-01</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://msx.hirahira.keepcalm.fun/"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://msx.hirahira.keepcalm.fun/ja/"/>
     <image:image><image:loc>https://msx.hirahira.keepcalm.fun/img/msx-spring.webp</image:loc></image:image>
     <image:image><image:loc>https://msx.hirahira.keepcalm.fun/img/msx-summer.webp</image:loc></image:image>
     <image:image><image:loc>https://msx.hirahira.keepcalm.fun/img/msx-autumn.webp</image:loc></image:image>
     <image:image><image:loc>https://msx.hirahira.keepcalm.fun/img/msx-winter.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://msx.hirahira.keepcalm.fun/ja/</loc>
+    <lastmod>2027-01-01</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://msx.hirahira.keepcalm.fun/"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://msx.hirahira.keepcalm.fun/ja/"/>
   </url>
 </urlset>

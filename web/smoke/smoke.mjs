@@ -92,7 +92,7 @@ async function part({ title, options }, body) {
 
 const started = performance.now();
 try {
-  const pagesOf = { [mainOrigin]: ['/', '/flowers/shumeigiku', '/app', '/statistics', '/status', '/nowhere'], [amigaOrigin]: ['/', '/play', '/nowhere'], [msxOrigin]: ['/', '/play', '/nowhere'] };
+  const pagesOf = { [mainOrigin]: ['/', '/flowers/shumeigiku', '/app', '/statistics', '/status', '/nowhere'], [amigaOrigin]: ['/', '/play', '/nowhere'], [msxOrigin]: ['/', '/play', '/ja/', '/ja/play', '/nowhere'] };
   const site = (at) => ({ [mainOrigin]: '', [amigaOrigin]: 'Amiga ', [msxOrigin]: 'MSX ' })[at];
   // The emulators' pages are not here: a stand-in answers.
   const still = (context) => context.route(/\/player\//, (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>player</title><p>player</p>' }));
@@ -467,12 +467,13 @@ try {
       check(`${name} does not scroll sideways at 390 px (L1)`, !(await overflows(page)));
       // What is written in the machine's letters is not in the site's.
       await page.evaluate(() => document.querySelectorAll('.lead :is(code, kbd)').forEach((one) => one.remove()));
-      // The font has every character of the headings: scripts/site-fonts.sh cuts it to them.
+      // The font has every character of the headings: scripts/site-fonts.sh cuts it to them. A whole text in
+      // Japanese is in the system's fonts (ADR 0056), but for the name of the game.
       const session = await context.newCDPSession(page);
       await session.send('DOM.enable');
       await session.send('CSS.enable');
       const { root } = await session.send('DOM.getDocument');
-      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'h1, h2, h3, h4, [lang="ja"], .row b, .lat i, .lead' });
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: path.startsWith('/ja/') ? '.brand, .ja' : 'h1, h2, h3, h4, [lang="ja"]:not(main p:not(.ja)), .row b, .lat i, .lead' });
       const strangers = new Set();
       for (const nodeId of nodeIds) {
         const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });

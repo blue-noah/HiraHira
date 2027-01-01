@@ -107,6 +107,8 @@ build() {
   put msx $work/msx/index.html
   put msx/play $work/msx/play.html
   put msx/not-found $work/msx/404.html
+  put msx/ja $work/msx/ja/index.html
+  put msx/ja/play $work/msx/ja/play.html
   put stats $work/msx/stats.js
   mkdir -p $work/amiga/fonts $work/msx/fonts
   # The atlas's fonts, all but the one of the game's own page, for its two supplements (ADR 0053).

@@ -1,0 +1,27 @@
+/* The Japanese pages: the site's fonts have no Japanese but for a few words, so a whole page takes the
+   system's, in one hand for each use. */
+@layer tokens {
+  :root {
+    --mincho: "Hiragino Mincho ProN", "Yu Mincho", "BIZ UDPMincho", "Noto Serif JP", "Noto Serif CJK JP", serif;
+    --gothic: "Hiragino Sans", "Yu Gothic", "BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --text: "Newsreader", var(--mincho);
+    --display: "Newsreader Display", var(--mincho);
+    --label: "Hanken Grotesk", var(--gothic);
+  }
+}
+@layer base {
+  /* Over the rule for a few Japanese words in an English page. */
+  html[lang="ja"] { font-family: var(--text); }
+  [lang="en"] { font-family: inherit; }
+  html { line-height: 1.85; line-break: strict; }
+  h1, h2 { letter-spacing: 0; word-break: auto-phrase; overflow-wrap: anywhere; }
+  h1 { line-height: 1.1; }
+  h2 { font-size: clamp(1.8rem, 1.2rem + 2.2vw, 4rem); line-height: 1.35; }
+  .lead { line-height: 1.8; }
+}
+@layer components {
+  /* Japanese has no italics. */
+  .cover h1 span { font-style: normal; }
+  .keys { white-space: normal; }
+  .ja { font-family: var(--japanese); }
+}
