@@ -53,5 +53,8 @@ for machine in C-BIOS_MSX2+ C-BIOS_MSX2+_EU; do
         -e 's|<io base="0x98" num="2" type="I"/>|<io base="0x98" num="5" type="I"/>|' \
         $machines/$machine.xml > $home/share/machines/${machine}_V9968.xml
 done
-ln -sf $machines/cbios_*.rom $home/share/machines/
+# Copies, not links: <folder>/home keeps working when it is moved or the build is deleted. The links of
+# an older run go first, or cp would write through them.
+rm -f $home/share/machines/cbios_*.rom(N)
+cp $machines/cbios_*.rom $home/share/machines/
 print "OPENMSX=$openmsx OPENMSX_HOME=$home"
