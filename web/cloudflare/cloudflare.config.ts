@@ -18,11 +18,9 @@ export default defineConfig(({ mode }) => {
       name: site.name,
       entrypoint: site.entrypoint,
       compatibilityDate: "2026-06-01",
-      // The main site's domain belongs to its Worker: with it Cloudflare keeps a certificate for
-      // hirahira.keepcalm.fun and for the names under it, Amiga and MSX (ADR 0054).
-      ...(main && { domains: [site.domain] }),
-      // The domain and nothing else. For Amiga and MSX the route is in front of the DNS record that leads
-      // to their Pages project.
+      // The domain belongs to the Worker: with it Cloudflare keeps its DNS record and its certificate
+      // (ADR 0054). The route came first, and stays.
+      domains: [site.domain],
       triggers: [triggers.fetch({ pattern: `${site.domain}/*`, zone: "keepcalm.fun" })],
       workersDev: false,
       previewUrls: false,
