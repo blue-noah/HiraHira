@@ -9,13 +9,13 @@ import { load } from "../stats/load.mjs";
 
 const read = path => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const game = JSON.parse(await read("site/data/game.json"));
-const [home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost] = await Promise.all([
+const [home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost, msxJa, msxJaPlay] = await Promise.all([
   "site/index", "site/statistics", "site/play", "site/status", "site/404", "amiga/index", "amiga/play", "amiga/404", "msx/index",
-  "msx/play", "msx/404",
+  "msx/play", "msx/404", "msx/ja/index", "msx/ja/play",
 ].map(page => read(`web/${page}.html`)));
 const flowers = game.seasons.flatMap(season => season.flowers);
 const flowerPages = Object.fromEntries(await Promise.all(flowers.map(async ({ slug }) => [slug, await read(`web/site/flowers/${slug}.html`)])));
-const PAGES = { ...flowerPages, home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost };
+const PAGES = { ...flowerPages, home, statistics, play, status, lost, amiga, amigaPlay, amigaLost, msx, msxPlay, msxLost, msxJa, msxJaPlay };
 
 const count = (text, part) => text.split(part).length - 1;
 /// The text of a decision, by the start of its file's name.
@@ -384,6 +384,30 @@ test("the MSX site offers the ROM, points to its checksum and frames the player"
   for (const page of [amiga, msx]) assert.equal(count(page.split('<div class="shots machine"')[1].split("</section>")[0], "<figure><img"), game.seasons.length);
   assert.ok(msxPlay.includes('src="/player/index.html"'));
   assert.ok(msxLost.includes("File not found"));
+});
+
+test("the MSX pages in Japanese have all that the English ones have, and each leads to the other", async () => {
+  const ids = page => matches(page.split("<main")[1], /\bid="([^"]+)"/g);
+  const rows = page => count(page.split('scope="col"').at(-1), '<th scope="row">');
+  assert.deepEqual(ids(msxJa), ids(msx));
+  for (const [page, english] of [[msxJa, msx], [msxJaPlay, msxPlay]]) {
+    assert.ok(page.includes('<html lang="ja">'));
+    assert.equal(rows(page), rows(english));
+    // Every key of the English table, in the same order.
+    assert.deepEqual(matches(page, /<kbd>([^<]+)<\/kbd>/g), matches(english, /<kbd>([^<]+)<\/kbd>/g));
+    // No word of the joystick is left in English.
+    assert.doesNotMatch(page.split("<tbody>").at(-1).split("</tbody>")[0], /button|<td>(Left|Up|Down)/i);
+  }
+  assert.deepEqual(matches(msxJa, /<dd>(\d+ KB)<\/dd>/g), matches(msx, /<dd>(\d+ KB)<\/dd>/g));
+  for (const [page, there] of [[msx, "/ja/"], [msxPlay, "/ja/play"], [msxJa, "/"], [msxJaPlay, "/play"]]) assert.ok(page.includes(`<a href="${there}" hreflang="`), there);
+  const map = await read("web/msx/sitemap.xml");
+  for (const [language, address] of [["en", "/"], ["ja", "/ja/"]]) {
+    const whole = `https://msx.hirahira.keepcalm.fun${address}`;
+    for (const page of [msx, msxJa]) assert.ok(page.includes(`<link rel="alternate" hreflang="${language}" href="${whole}">`));
+    assert.ok(map.includes(`<loc>${whole}</loc>`));
+    assert.equal(count(map, `hreflang="${language}" href="${whole}"`), 2);
+  }
+  assert.ok(msxJa.includes('href="/rom/hirahira.rom" download') && msxJaPlay.includes('src="/player/index.html"'));
 });
 
 test("the sizes of the disks and of the ROM are those scripts/site.sh asks of the files", async () => {

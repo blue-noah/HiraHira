@@ -1,0 +1,59 @@
+{# The three plates in Japanese: the drawings are those of msx/plates.html, from the same data. #}
+{%- set drawn = load_data(path="data/msx-plates.json") -%}
+{%- set flower = drawn.sprite -%}
+  <section class="wide" id="palettes" aria-labelledby="palettes-h">
+    <p class="no">図 I</p>
+    <h2 id="palettes-h">季節ごとのパレット</h2>
+    <p class="lead">MSX2のSCREEN 8では、1ドットごとに256色から選べますが、その256色はいつも同じです。V9968では、32,768色の中から、どの256色を使うかをゲームが決められます。この庭では、季節ごとに専用の256色があります。</p>
+    <ol class="palettes">
+      <li><svg class="dots-art" viewBox="0 0 16 16" role="img" aria-label="SCREEN 8の固定256色。緑、赤、青が等間隔に並ぶ。">{% for ink in drawn.fixed %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><h3>MSX2</h3><p>どの絵でも同じ色</p></li>
+{% for season in game.seasons %}      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="{{ seasons[season.slug].kanji }}のパレット。背景画の{{ drawn.painting / 16 }}行と、その下にスプライト用の{{ drawn.sets }}行。">{% for ink in drawn.palettes[loop.index0] %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}</svg><h3>{{ seasons[season.slug].kanji }}</h3></li>
+{% endfor %}    </ol>
+    <div class="columns">
+      <p>256色は、背景画とスプライトで分け合います。上の{{ drawn.painting }}色は背景画のもの。その下の16色ずつの7行は、動くもののための色です。季節の花6種に1行ずつ、残る1行は霜と珍しい花に使います。穴のように見えるのは、透明の番号です。</p>
+      <p>背景画の色は、似た色のドットをまとめて選びます。そのままでは、広い空が小さな花に勝ってしまいます。そこで、花の1ドットを16ドット分として数えるようにしました。それまでは、連翹の黄色がくすんで見えていました。</p>
+      <p>パレットがあれば、フェードも手軽です。季節の終わりには、その季節の色から無地の紙の色まで、8つのパレットを順に切り替えます。ドットは1つも描き直しません。</p>
+    </div>
+  </section>
+
+  <section class="plate flip" id="sprite" aria-labelledby="sprite-h">
+    <div class="text">
+      <p class="no">図 II</p>
+      <h2 id="sprite-h">花ひとつ、128バイト</h2>
+      <p>スプライトは、映像チップが画面に重ねて表示する小さな絵です。落ちてくる2輪の花も、舞う花びらもスプライト。Z80は位置を伝えるだけで、後ろの絵を描き直す必要はありません。</p>
+      <p>MSX2のスプライトは1ラインにつき1色で、1ラインに並ぶのは8枚まで。花ひとつを数色で描くにも、2、3枚を重ねる必要がありました。V9968の新しいモードでは、ドットごとに15色から選べて、1ラインに16枚まで並びます。</p>
+      <p>これはカートリッジに入っているままの桜です。大きさは16×16ドットで、1バイトに2ドット入ります。1からFまでの数字が色で、0は透明です。パレットのどの行を使うかはスプライトが指定し、ここでは{{ flower.set }}行目。つまり、1は{{ flower.entries[0] }}番の色、Fは{{ flower.entries[1] }}番の色になります。</p>
+      <p>同じチップが、スプライトを大きくしたり、薄くしたりもできます。そろった花が咲くとき、1輪ずつふくらんで消えていきますが、Z80はドットに触れません。</p>
+    </div>
+    <figure>
+      <svg class="dots-art flower-dots" viewBox="-0.1 -0.1 16.2 16.2" role="img" aria-label="MSX版の桜。16×16ドットで、1つのラインに印が付いている。">{% for ink in flower.art %}<path fill="{{ ink.colour }}" d="{{ ink.path }}"/>{% endfor %}<rect class="line" x="0" y="{{ flower.line }}" width="16" height="1"/></svg>
+      <div>
+        <ol class="bytes" aria-label="印を付けたラインの8バイト">
+{% for byte in flower.bytes %}          <li><span aria-hidden="true">{% for colour in byte.dots %}<i style="background: {{ colour }}"></i>{% endfor %}</span><code>{{ byte.digits }}</code></li>
+{% endfor %}        </ol>
+        <p class="cap">印を付けたラインを、カートリッジの8バイトで表したもの。1桁が1ドットです。</p>
+      </div>
+      <div>
+        <div class="bank" aria-hidden="true">{% for colour in flower.colours %}<i style="background: {{ colour }}"></i>{% endfor %}</div>
+        <p class="cap">使っている15色。1からFまで、暗い順です。</p>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wide" id="cartridge" aria-labelledby="cartridge-h">
+    <p class="no">図 III</p>
+    <h2 id="cartridge-h">1メガバイトの中身</h2>
+    <p class="lead">Z80が一度に見渡せるのは64KB。カートリッジには1,024KBあります。そこで16KBずつ64のバンクに分け、必要なバンクを呼び出します。この図では、縦1列が1バンク、1マスが1KBです。</p>
+    <figure class="map">
+      <svg viewBox="0 0 64 16" role="img" aria-label="カートリッジの地図。色ごとの大きさは下の一覧にある。">{% for kind, path in drawn.map.paths %}{% if kind != "free" %}<path class="{{ kind }}" d="{{ path }}"/>{% endif %}{% endfor %}</svg>
+      <dl>
+{% set parts = ["背景画。四季とオープニング", "花。積もった姿とスプライト", "空を舞うものの軌道。花びら、光の粒、葉、雪", "パレット、背景画の光、音、文字", "プログラム", "スコアと設定のための場所", "空き"] -%}
+{% for part in msx.map %}        <div class="{{ part.kind }}"><dt>{{ parts[loop.index0] }}</dt><dd>{{ drawn.map.sizes[part.kind] }} KB</dd></div>
+{% endfor %}      </dl>
+    </figure>
+    <div class="columns">
+      <p>ここには圧縮されたデータがありません。Amiga版は1枚目のディスクがいっぱいで、背景画を圧縮しています。カートリッジには余裕があり、3.58MHzのZ80には、展開よりも大事な仕事があります。ただコピーするだけです。</p>
+      <p>余裕は時間の節約にもなります。空を舞う花びら、光の粒、紅葉、雪は、あらかじめ計算した軌道をたどります。その量は{{ drawn.map.sizes.air }}KB。Z80は、それぞれの位置を読むだけです。</p>
+      <p>最後の{{ drawn.map.sizes.system }}KBは空けてあります。ASCII16-Xマッパーのカートリッジなら、ゲームがスコアと設定をここに256バイトずつ書き込みます。</p>
+    </div>
+  </section>

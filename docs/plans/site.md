@@ -42,7 +42,7 @@ Measured with Lighthouse, mobile preset (simulated Moto G Power, slow 4G, 4× CP
 | P6 | HTML of `/`, with its inline CSS and the 24 blossom cards: compressed with brotli, as Pages serves it, and uncompressed | ≤ 28 KB brotli, ≤ 145 KB uncompressed: the drawings of the plates are in the page |
 | P6b | First load of `/`, everything it asks for before a scroll: the pictures of the game, and all the rest | ≤ 120 KB of pictures with one pixel per dot, ≤ 100 KB of the rest, at 1440, 800 and 390 px, smoke test |
 | P6c | First load of `/` on the Amiga and MSX sites, measured in the same way | ≤ 280 KB of pictures, ≤ 100 KB of the rest |
-| P7 | Fonts of the atlas: Newsreader (text, display, italic), Hanken Grotesk, Shippori Mincho, cut to the characters in use, WOFF2; every character of a heading or a name is in them | ≤ 65 KB; smoke test |
+| P7 | Fonts of the atlas: Newsreader (text, display, italic), Hanken Grotesk, Shippori Mincho, cut to the characters in use, WOFF2; every character of a heading or a name is in them. Whole texts in Japanese take the system's fonts (ADR 0056) | ≤ 65 KB; smoke test |
 | P8 | Blossom images: vector, from the game's rigs | ≤ 8 KB each, ≤ 120 KB for all 24 |
 | P9 | The captures of the seasons come in several widths, in AVIF, and the browser picks one (`srcset`, `sizes`) | 800 to 2560 px wide, WebP at 960 where AVIF is missing |
 | P10 | Every image below the fold is `loading="lazy"`; the hero image is `fetchpriority="high"` and preloaded | checked by the smoke test |

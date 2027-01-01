@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira（ひらひら）MSX版：V9968対応の花の落ちものパズル</title>
+  <meta name="description" content="花が舞い落ちる静かな落ちものパズル「HiraHira」のMSX版。V9968の256色パレットと15色スプライト、FM音源に対応。1MBのROMを無料でダウンロードでき、ブラウザでも遊べます。">
+  <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/ja/">
+  <link rel="alternate" hreflang="en" href="https://msx.hirahira.keepcalm.fun/">
+  <link rel="alternate" hreflang="ja" href="https://msx.hirahira.keepcalm.fun/ja/">
+  <link rel="alternate" hreflang="x-default" href="https://msx.hirahira.keepcalm.fun/">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f1f6f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#162025" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <!-- Pages of the site cross-fade into each other. The rule must sit inline in the <head>: Chrome
+       ignores it from a stylesheet that arrives later. Not for those who ask for less motion. -->
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      @view-transition { navigation: auto; }
+    }
+  </style>
+
+  <link rel="preload" as="font" href="/fonts/newsreader-text.woff2?v=5442e74fdd8e" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="/fonts/newsreader-display.woff2?v=92a5f00c1ac1" type="font/woff2" crossorigin>
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="HiraHira">
+  <meta property="og:title" content="HiraHira（ひらひら）MSX版">
+  <meta property="og:description" content="花が舞い落ちる静かな落ちものパズル。V9968の256色パレットと15色スプライト、FM音源に対応。無料です。">
+  <meta property="og:url" content="https://msx.hirahira.keepcalm.fun/ja/">
+  <meta property="og:image" content="https://msx.hirahira.keepcalm.fun/img/og-msx.jpg?v=85995b3f2901">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MSX版HiraHiraの春。桜の木の絵を背に積もった花と、スコアを記した絵馬。openMSXの画面。">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "@id": "https://msx.hirahira.keepcalm.fun/#game",
+    "name": "HiraHira",
+    "alternateName": "ひらひら",
+    "url": "https://msx.hirahira.keepcalm.fun/ja/",
+    "description": "日本庭園を舞台にした、V9968対応MSXのための落ちものパズル。同じ花を4輪そろえて連鎖をつなぎ、四季をめぐります。",
+    "genre": "落ちものパズル",
+    "gamePlatform": "MSX2++ (V9968)",
+    "playMode": "SinglePlayer",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "image": "https://msx.hirahira.keepcalm.fun/img/og-msx.jpg"
+  }
+  </script>
+
+  <style>
+    @font-face { font-family: "Newsreader"; font-display: swap; src: url("/fonts/newsreader-text.woff2?v=5442e74fdd8e") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader"; font-style: italic; font-display: swap; src: url("/fonts/newsreader-italic.woff2?v=5cfa87532216") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Newsreader Display"; font-display: swap; src: url("/fonts/newsreader-display.woff2?v=92a5f00c1ac1") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Hanken Grotesk"; font-weight: 400 600; font-display: swap; src: url("/fonts/hanken-grotesk.woff2?v=40a179c4e826") format("woff2"); unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+00D7, U+00E9, U+014C-014D, U+016A-016B, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212; }
+    @font-face { font-family: "Shippori Mincho"; font-display: swap; src: url("/fonts/shippori-mincho.woff2?v=bbee4b45fd3d") format("woff2"); unicode-range: U+3040-30FF, U+4E00-9FFF; }
+    @font-face { font-family: "Text fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 100.2%; ascent-override: 73.3%; descent-override: 26.4%; line-gap-override: 0%; }
+    @font-face { font-family: "Text fallback"; font-style: italic; src: local("Times New Roman Italic"), local("Liberation Serif Italic"); size-adjust: 92.7%; ascent-override: 79.3%; descent-override: 28.6%; line-gap-override: 0%; }
+    @font-face { font-family: "Display fallback"; src: local("Times New Roman"), local("Liberation Serif"); size-adjust: 108.2%; ascent-override: 67.9%; descent-override: 24.5%; line-gap-override: 0%; }
+    @font-face { font-family: "Label fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 101.3%; ascent-override: 98.7%; descent-override: 29.9%; line-gap-override: 0%; }
+
+    @layer tokens, base, layout, components, motion, forced, print;
+
+    @property --open { syntax: "<number>"; inherits: true; initial-value: 0.34; }
+
+    @layer tokens {
+      :root {
+        color-scheme: light dark;
+        --page: #f1f6f7; --leaf: #fafdfd; --line: #c1cdd1; --ink: #213241; --soft: #4c5d6a; --rose: #9b3f5a; --blue: #2f628a; --stem: #6d8a64; --good: #1c5e39; --bad: #9e2d26; --poor: #784e14; --bar-blue: #7fa4bd; --bar-rose: #d1b0bc;
+
+        --text: "Newsreader", "Text fallback", Georgia, serif;
+        --display: "Newsreader Display", "Display fallback", Georgia, serif;
+        --label: "Hanken Grotesk", "Label fallback", Arial, sans-serif;
+        --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --japanese: "Shippori Mincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", serif;
+
+        --side: clamp(1.15rem, 5vw, 9rem);
+        --rise: clamp(4rem, 8vw, 11rem);
+        --bar: 3.4rem;
+      }
+      @media screen and (prefers-color-scheme: dark) {
+        :root { --page: #162025; --leaf: #1d282e; --line: #3e4a51; --ink: #dce7ea; --soft: #a0b1b9; --rose: #eea7b6; --blue: #8fbee0; --stem: #8fae88; --good: #8ecfa4; --bad: #f8a59a; --poor: #e3be80; --bar-blue: #4d7794; --bar-rose: #68535c; }
+      }
+    }
+    @layer base {
+      *, ::before, ::after { box-sizing: border-box; min-width: 0; }
+      [hidden] { display: none !important; }
+      html {
+        font: 400 clamp(1.09rem, 1rem + 0.32vw, 1.7rem)/1.62 var(--text);
+        background: var(--page); color: var(--ink); scroll-padding-top: calc(3.4em + 2px); -webkit-text-size-adjust: 100%;
+      }
+      @media (width > 160rem) { html { font-size: 0.82vw; } }
+      @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      body { margin: 0; overflow-x: clip; }
+      h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+      img, svg { display: block; max-width: 100%; height: auto; }
+      p, li, dd, td { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; &:hover { color: var(--rose); } }
+      h1, h2 { font-family: var(--display); font-weight: 400; font-synthesis: none; line-height: 1.1; letter-spacing: -0.014em; text-wrap: balance; overflow-wrap: break-word; }
+      h1 { font-size: clamp(3.1rem, 1.3rem + 6.4vw, 12rem); line-height: 0.92; }
+      h2 { font-size: clamp(2.05rem, 1.3rem + 2.8vw, 5rem); }
+      h3, h4 { font: 600 1em/1.35 var(--label); }
+      strong, th { font-family: var(--label); font-weight: 600; font-size: 0.94em; }
+      code { font: 0.84em/1.6 var(--code); overflow-wrap: anywhere; }
+      kbd {
+        display: inline-block; min-width: 1.9em; padding: 0.2em 0.5em; text-align: center; white-space: nowrap;
+        font: 500 0.82em/1.3 var(--label); border: 1px solid var(--soft); border-bottom-width: 2px; border-radius: 4px; background: var(--leaf);
+      }
+      [lang="ja"] { font-family: var(--japanese); font-style: normal; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
+      main:focus { outline: none; }
+    }
+
+    @layer layout {
+      .wrap { padding-inline: var(--side); }
+      section { padding: var(--rise) var(--side); }
+      section + section { border-top: 1px solid var(--line); }
+    }
+
+    @layer components {
+      .bar { --ticks: linear-gradient(var(--line), var(--line)) 0.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 8.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 16.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 25.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 41.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 50.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 58.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 75.000% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 83.333% 0 / 1px 100% no-repeat,
+          linear-gradient(var(--line), var(--line)) 91.667% 0 / 1px 100% no-repeat; }
+      [style*="--day-of"] { --of: var(--day-of); }
+      @media screen and (prefers-color-scheme: dark) { [style*="--day-of"] { --of: var(--night-of); } }
+
+      .skip-link {
+        position: fixed; left: 0; top: 0; z-index: 100; translate: 0 -120%;
+        background: var(--ink); color: var(--page); padding: 0.9rem 1.3rem; font: 600 1rem/1.2 var(--label);
+        &:focus-visible { translate: 0 0; outline-offset: -6px; outline-color: var(--page); }
+        &:hover { color: var(--page); }
+      }
+
+      header.top {
+        position: sticky; top: 0; z-index: 10; background: var(--page); border-bottom: 1px solid var(--line); font: min(1rem, 5vw)/1.2 var(--label);
+        & .wrap { display: flex; align-items: center; height: var(--bar); gap: clamp(0.2rem, 1.2vw, 1.6rem); }
+        & a, & button { display: flex; align-items: center; min-height: 44px; min-width: 24px; text-decoration: none; }
+        & .brand { font-weight: 600; margin-right: auto; }
+        & nav { display: flex; align-items: center; gap: inherit; }
+        & .numerals { display: flex; list-style: none; padding: 0; & a { justify-content: center; padding-inline: clamp(0.45rem, 0.9vw, 1rem); font: 1.05rem/1 var(--text); padding-top: 0.32rem; } }
+        & .play { font-weight: 600; padding-left: 0.6em; }
+        & .menu-button { font: 500 0.95em/1 var(--label); color: inherit; background: none; border: 0; padding: 0 0.6em; cursor: pointer; &:hover { color: var(--rose); } }
+        & :focus-visible { outline-offset: -4px; }
+      }
+      @media (width < 48rem) { header.top .numerals { display: none; } }
+
+      #site-menu {
+        position: fixed; inset: var(--bar) 0 auto auto; width: min(44rem, 100%); max-height: calc(100dvh - var(--bar)); overflow: auto;
+        margin: 0; border: 1px solid var(--line); border-top: 0; background: var(--leaf); color: var(--ink); padding: 1.4rem var(--side) 1.8rem;
+        & .group { font: 600 0.85rem/1.4 var(--label); letter-spacing: 0; color: var(--rose); padding-top: 0.6rem; }
+        & ul { list-style: none; padding: 0; }
+        & a { font: 1.12rem/1.3 var(--text); gap: 0.8rem; }
+        & li span { flex: 0 0 1.8rem; color: var(--soft); }
+        &:popover-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 2rem; }
+      }
+
+      .button {
+        display: inline-block; background: var(--ink); color: var(--page); padding: 0.8em 1.5em; border: 1px solid transparent; border-radius: 3px;
+        text-decoration: none; font: 600 0.95em/1.2 var(--label); transition: background 0.3s;
+        &:hover { background: var(--rose); color: var(--page); }
+      }
+      .do { display: flex; flex-wrap: wrap; gap: 0.8rem 1.7rem; align-items: center; & a:not(.button) { padding-block: 0.5rem; } }
+      .no { font: 500 0.92em/1.4 var(--label); color: var(--rose); }
+      .lead { font-size: 1.2em; line-height: 1.5; max-width: 32em; }
+      .cap { font: 0.86em/1.5 var(--label); color: var(--soft); }
+
+      table { width: 100%; border-collapse: collapse; font-size: 0.95em; line-height: 1.45; }
+      caption { text-align: left; font: 600 1.05em/1.35 var(--label); padding-bottom: 0.8rem; }
+      th, td { text-align: left; padding: 0.65rem 1.2rem 0.65rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+      thead th { border: 0; color: var(--soft); }
+      tbody th { font: inherit; }
+      @media (width < 30rem) { th, td { hyphens: auto; padding-right: 0.7rem; } }
+      td:has(kbd) { line-height: 1.9; }
+
+      footer {
+        border-top: 1px solid var(--line); padding-block: 2.4rem 3rem; font: 0.86rem/1.6 var(--label); color: var(--soft);
+        & .wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 3rem; }
+      }
+    }
+
+    @layer forced {
+      @media (forced-colors: active) {
+        .button, .skip-link { border: 1px solid; }
+        header.top, [popover] { border-color: CanvasText; }
+      }
+    }
+
+    @layer print {
+      @media print {
+        :root { color-scheme: light; --side: 0; --rise: 1.4rem; }
+        html { font-size: 10.5pt; background: none; }
+        header.top, .skip-link, footer, .button, .slide { display: none !important; }
+        .no { break-after: avoid; }
+        section, figure, li, tr, dd { break-inside: avoid; }
+        section { break-inside: auto; }
+        h2, h3, dt { break-after: avoid; }
+      }
+    }
+
+    @page { margin: 16mm; }
+    @layer layout {
+      .cover {
+        display: grid; grid-template-columns: minmax(18rem, 5fr) 8fr; gap: 4vw; align-items: center;
+        padding: clamp(2rem, 4vw, 6rem) 0 clamp(4rem, 8vw, 10rem) var(--side); min-height: calc(100svh - var(--bar));
+        & figure img { width: 100%; height: min(82svh, 70vw); object-fit: cover; object-position: 38% 50%; }
+      }
+      .guide {
+        display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 2.2rem clamp(2rem, 5vw, 9rem); align-items: start;
+        & > .head { display: grid; gap: 1.2rem; }
+        & > .body { display: grid; gap: 2.2rem; }
+      }
+      .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.8rem 3rem; & h3 { margin-bottom: 0.35em; } & p + ul { margin-top: 0.6em; } }
+      .guide > .body, .stack > .body { container: body / inline-size; }
+      .stack { display: grid; gap: 2.6rem; & > .head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.2rem clamp(2rem, 5vw, 9rem); align-items: baseline; } }
+      .plate {
+        display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(2rem, 5vw, 9rem); align-items: start;
+        & > figure { position: sticky; top: calc(var(--bar) + 1.6rem); display: grid; gap: 1.6rem; }
+        &:not(.flip) > figure { order: -1; }
+      }
+      .text { display: grid; gap: 1.15em; max-width: 40em; }
+      .wide > h2 { margin-block: 0.15em 0.5em; }
+      figcaption { margin-top: 0.7rem; }
+      @media (width < 64rem) {
+        .cover, .guide, .plate, .stack > .head { grid-template-columns: minmax(0, 1fr); }
+        .plate { gap: 1.15em; }
+        .plate > .text { display: contents; }
+        .plate > .text > * { order: 2; }
+        .plate > .text > :is(.no, h2) { order: 0; }
+        .plate > figure, .plate:not(.flip) > figure { position: static; order: 1; margin-block: 1rem; }
+        .cover {
+          padding-inline: 0; min-height: 0;
+          & > div { padding-inline: var(--side); }
+          & figure img { height: auto; aspect-ratio: 4 / 3; }
+        }
+      }
+    }
+
+    @layer components {
+      .cover {
+        & .ja { color: var(--rose); letter-spacing: 0.45em; margin-bottom: 1.1em; }
+        & h1 span { display: block; font: italic 400 clamp(1.5rem, 0.9rem + 1.6vw, 3rem)/1.2 var(--text); letter-spacing: 0; margin-block: 0.7em 0.7em; }
+        & .do { margin-top: 1.9em; }
+        & .cap { margin-top: 1.2em; }
+      }
+      .dots-list { padding-left: 1.4em; display: grid; gap: 0.7em; max-width: 42em; & ::marker { color: var(--rose); } }
+      .shots { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); gap: 2.4rem clamp(1rem, 3vw, 4rem); margin-top: 1.4rem;
+        @media (width >= 48rem) { --across: 2; } @media (width >= 130rem) { --across: 4; }
+        & img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+        & figcaption strong { display: block; } }
+      .tables { border-bottom: 1px solid var(--line); container: body / inline-size; }
+      details {
+        border-top: 1px solid var(--line);
+        & summary { cursor: pointer; padding: 1rem 0; font: 600 1em/1.4 var(--label); & small { display: block; padding-left: 1.1em; font: 400 0.92em/1.5 var(--label); color: var(--soft); } &:hover { color: var(--rose); } }
+        & > :not(summary) { max-width: 72rem; margin-bottom: 1.6rem; }
+        & thead th { padding-top: 0; }
+      }
+      pre { margin: 0; background: var(--leaf); border: 1px solid var(--line); padding: 1.2em 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; & code { font-size: 0.8em; } }
+      .crisp { image-rendering: pixelated; width: 100%; }
+      .columns { columns: 2 19rem; column-gap: clamp(2rem, 4vw, 6rem); margin-top: 2rem; & p { break-inside: avoid; margin-bottom: 1.15em; } }
+      .end h2 { max-width: 9em; }
+    }
+
+    @layer components { @container body (width < 15em) { th, td { overflow-wrap: anywhere; padding-right: 0.4rem; } } }
+
+    @layer print {
+      @media print {
+        .cover, .guide { display: grid; grid-template-columns: 1fr; gap: 1rem; min-height: 0; }
+        .cover figure img { height: 8cm; }
+        details::details-content { display: block; content-visibility: visible; }
+      }
+    }
+    @layer layout {
+      .cover.machine {
+        padding-right: var(--side);
+        & figure { width: min(100%, 109svh); justify-self: end; }
+        & figure img { width: 100%; height: auto; aspect-ratio: var(--ratio); }
+      }
+      .files, .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2.6rem clamp(2rem, 4vw, 6rem); }
+      .files > *, .ways > * { display: grid; gap: 0.8em; align-content: start; justify-items: start; }
+      @media (width < 64rem) {
+        .cover.machine { padding-right: 0; & figure { width: 100%; } & figure img { aspect-ratio: var(--ratio); } }
+      }
+    }
+
+    @layer components {
+      .brand small { font: 500 0.86em/1 var(--label); color: var(--soft); margin-left: 0.45em; white-space: nowrap; }
+      header.top .sites { display: flex; gap: inherit; list-style: none; padding: 0; & a { padding-inline: 0.6em; font: 500 0.95em/1 var(--label); } }
+      @media (width < 48rem) { header.top .sites { display: none; } }
+      @media (width < 22rem) { .brand small { display: none; } }
+
+      #seasons > .lead { margin-top: 1.2rem; }
+      .stack > .body { display: grid; gap: 1.4rem; }
+      .shots.machine { margin-top: 2.4rem; }
+      .shots.machine img { height: auto; aspect-ratio: var(--ratio); }
+      @media (width >= 80rem) { .cover.machine img { image-rendering: pixelated; } }
+      @media (width >= 160rem) { .shots.machine img { image-rendering: pixelated; } }
+
+      main a, footer a { overflow-wrap: anywhere; }
+      .note { font-size: 0.93em; line-height: 1.5; color: var(--soft); max-width: 46em; }
+      .ways ol { padding-left: 1.3em; display: grid; gap: 0.5em; & ::marker { color: var(--rose); } }
+      .ways pre { width: 100%; }
+      .keys { white-space: nowrap; }
+      .files dl { display: grid; gap: 0.5em; & div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.8rem; } & dt { font: 500 0.92em/1.7 var(--label); color: var(--soft); } }
+      .files .sum { overflow-wrap: anywhere; }
+      @media (width < 30rem) { .files dl div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+    }
+
+    @layer print { @media print { .cover figure, #seasons, #browser { display: none !important; } .files > *, .ways > * { break-inside: avoid; } } }
+    @layer tokens {
+      :root { --paintings: #4583c4; --flowers: #cb5f86; --program: #a87808; --pond: #146b40; }
+      @media screen and (prefers-color-scheme: dark) { :root { --paintings: #4a86c8; --flowers: #dc7095; --program: #c08a2a; --pond: #1f8258; } }
+    }
+
+    @layer components {
+      .dots-art { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
+      .bank { display: grid; grid-template-columns: repeat(15, 1fr); margin-bottom: 0.5rem; padding-bottom: 5px; border-bottom: 3px solid var(--rose); & i { aspect-ratio: 1 / 2; } }
+      .map {
+        margin-top: 2.6rem;
+        & h3 { margin-bottom: 0.6rem; }
+        & svg { display: block; width: 100%; height: auto; background: var(--leaf); outline: 1px solid var(--line); shape-rendering: crispEdges; }
+        & dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.5rem 2.4rem; margin-top: 1rem; font: 0.92em/1.4 var(--label); }
+        & dl div { display: flex; flex-wrap: wrap; gap: 0 0.7rem; align-items: baseline; }
+        & dt { flex: 1 1 6.5em; min-width: 0; overflow-wrap: anywhere; }
+        & dl div::before { content: ""; flex: none; width: 1rem; height: 1rem; translate: 0 0.12rem; background: var(--of); border: 1px solid var(--line); }
+        & dd { margin-left: auto; color: var(--soft); white-space: nowrap; }
+      }
+      .paintings { --of: var(--paintings); } .flowers { --of: var(--flowers); } .program { --of: var(--program); } .pond, .air { --of: var(--pond); } .small { --of: var(--soft); } .system { --of: var(--line); } .free { --of: transparent; }
+      .map path { fill: var(--of); }
+    }
+
+    @layer forced { @media (forced-colors: active) { .bank i, .map dl div::before { forced-color-adjust: none; } } }
+    @layer print { @media print { .bank i, .map dl div::before { print-color-adjust: exact; } .map { break-inside: avoid; } } }
+    @layer components {
+      .palettes {
+        list-style: none; padding: 0; margin-top: 2.6rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 1.8rem clamp(1rem, 2.4vw, 3rem);
+        & h3 { margin-top: 0.7rem; } & p { color: var(--soft); font: 0.9em/1.4 var(--label); }
+        @media (width < 48rem) { grid-template-columns: repeat(2, minmax(0, 1fr)); & > :first-child { grid-column: 1 / -1; & svg { max-width: 12rem; } } }
+      }
+
+      .flower-dots { max-height: 70svh; & .line { fill: none; stroke: var(--ink); stroke-width: 0.12; } }
+      .bytes {
+        list-style: none; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0.8rem clamp(0.2rem, 0.8vw, 0.8rem); text-align: center;
+        & span { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 0.4rem; border: 1px solid var(--line); } & i { aspect-ratio: 1; }
+        & code { font-size: min(1em, 4vw); }
+      }
+    }
+
+    @layer forced { @media (forced-colors: active) { .bytes i { forced-color-adjust: none; } } }
+    @layer print { @media print { .bytes i { print-color-adjust: exact; } .palettes { break-inside: avoid; } } }
+    @layer tokens {
+      :root {
+        --mincho: "Hiragino Mincho ProN", "Yu Mincho", "BIZ UDPMincho", "Noto Serif JP", "Noto Serif CJK JP", serif;
+        --gothic: "Hiragino Sans", "Yu Gothic", "BIZ UDPGothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+        --text: "Newsreader", var(--mincho);
+        --display: "Newsreader Display", var(--mincho);
+        --label: "Hanken Grotesk", var(--gothic);
+      }
+    }
+    @layer base {
+      html[lang="ja"] { font-family: var(--text); }
+      [lang="en"] { font-family: inherit; }
+      html { line-height: 1.85; line-break: strict; }
+      h1, h2 { letter-spacing: 0; word-break: auto-phrase; overflow-wrap: anywhere; }
+      h1 { line-height: 1.1; }
+      h2 { font-size: clamp(1.8rem, 1.2rem + 2.2vw, 4rem); line-height: 1.35; }
+      .lead { line-height: 1.8; }
+    }
+    @layer components {
+      .cover h1 span { font-style: normal; }
+      .keys { white-space: normal; }
+      .ja { font-family: var(--japanese); }
+    }
+  </style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/ja/">HiraHira <small>MSX2++</small></a>
+    <nav aria-label="メイン">
+      <ul class="sites">
+        <li><a href="/" hreflang="en" lang="en">English</a></li>
+      </ul>
+      <button class="menu-button" type="button" popovertarget="site-menu">目次</button>
+      <div id="site-menu" popover aria-label="目次">
+        <div>
+          <p class="group">この庭</p>
+          <ul>
+            <li><a href="/ja/#about">MSX版について</a></li>
+            <li><a href="/ja/#palettes">I. 季節ごとのパレット</a></li>
+            <li><a href="/ja/#sprite">II. 花ひとつ、128バイト</a></li>
+            <li><a href="/ja/#cartridge">III. 1メガバイトの中身</a></li>
+            <li><a href="/ja/#seasons">庭の一年</a></li>
+            <li><a href="/ja/#requirements">必要なもの</a></li>
+            <li><a href="/ja/#download">ダウンロード</a></li>
+            <li><a href="/ja/#run">動かし方</a></li>
+            <li><a href="/ja/#browser">ほかのバージョン</a></li>
+          </ul>
+        </div>
+        <div>
+          <p class="group">ほかの庭（英語）</p>
+          <ul>
+            <li><a href="https://hirahira.keepcalm.fun/">ブラウザ版とMac版</a></li>
+            <li><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版</a></li>
+            <li><a href="https://hirahira.keepcalm.fun/statistics">統計</a></li>
+            <li><a href="/" hreflang="en" lang="en">This page in English</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+    <a class="play" href="/ja/play">遊ぶ</a>
+  </div>
+</header>
+
+
+<main id="main" tabindex="-1">
+
+  <div class="cover machine" style="--ratio: 512 / 424" id="cover">
+    <div>
+      <p class="ja">ひらひら</p>
+      <h1>HiraHira <span>MSX版</span></h1>
+      <p class="lead">花がひらひらと舞い落ちる、静かな落ちものパズル。MSXの新しい映像チップV9968のために作り直しました。自由に選んだ256色で描いた日本庭園、15色のスプライトの花、そしてFM音源の音楽。1本のROMに収めて、無料で公開しています。</p>
+      <p class="do"><a class="button" href="/ja/play">ブラウザで遊ぶ</a> <a href="#download">ROMをダウンロード</a></p>
+      <p class="cap">V9968を備えたMSX2+、またはそのエミュレーター用 · 1MB メガROM、ASCII16 · ゲーム内の文字は英語です</p>
+    </div>
+    <figure><img src="/img/msx-spring.webp?v=c6402b961d9a" width="512" height="424" alt="MSX版HiraHiraの春の画面。花の積もる盤面の左に掛け軸、右に次の花とスコアを記した絵馬がある。" fetchpriority="high"></figure>
+  </div>
+
+  <section id="about" class="stack">
+    <div class="head">
+      <h2>MSX版について</h2>
+      <p class="lead">パソコン版やブラウザ版と同じゲームです。盤面は横6列、縦12段。2輪ずつ舞い落ちる花を、同じ種類で4輪つなげると咲いて消えます。連鎖、霜、そして日本庭園の四季。ルールは同じRustのコードを、Z80向けにコンパイルしたものです。同じ種と同じ操作からは、最後の1輪まで同じゲームになります。</p>
+    </div>
+    <div class="rows">
+        <div><h3>生きている庭</h3><p>2輪の花は揺れながら落ち、咲けば花びらが舞います。風が吹けば積もった花がなびき、背景には光がゆらぎます。季節は霧の中で次の季節へ移ります。</p></div>
+        <div><h3>今日の庭</h3><p>100組の花。同じ日なら、MSXでもブラウザでも、だれもが同じ並びで遊べます。日付はMSXの時計が示すので、確かめて始めます。</p></div>
+        <div><h3>FM音源</h3><p>季節ごとの音楽をMSX-MUSICで奏でます。和音の音色は専用に作りました。効果音はPSGです。MSX-MUSICがなければ、すべてPSGで鳴らします。</p></div>
+        <div><h3>50Hzと60Hz</h3><p>どちらでもゲームの速さは同じです。MSX標準の3.58MHzのZ80で動きます。</p></div>
+        <div><h3>Z80でRust</h3><p>ゲームはRustで書きました。アセンブラは、特に速さが必要なループだけです。確認用の対局は、パソコン版とまったく同じ結果になります。</p></div>
+      </div>
+  </section>
+
+<section class="wide" id="palettes" aria-labelledby="palettes-h">
+    <p class="no">図 I</p>
+    <h2 id="palettes-h">季節ごとのパレット</h2>
+    <p class="lead">MSX2のSCREEN 8では、1ドットごとに256色から選べますが、その256色はいつも同じです。V9968では、32,768色の中から、どの256色を使うかをゲームが決められます。この庭では、季節ごとに専用の256色があります。</p>
+    <ol class="palettes">
+      <li><svg class="dots-art" viewBox="0 0 16 16" role="img" aria-label="SCREEN 8の固定256色。緑、赤、青が等間隔に並ぶ。"><path fill="#000000" d="M0 0h1v1h-1z"/><path fill="#000048" d="M1 0h1v1h-1z"/><path fill="#000091" d="M2 0h1v1h-1z"/><path fill="#0000ff" d="M3 0h1v1h-1z"/><path fill="#240000" d="M4 0h1v1h-1z"/><path fill="#240048" d="M5 0h1v1h-1z"/><path fill="#240091" d="M6 0h1v1h-1z"/><path fill="#2400ff" d="M7 0h1v1h-1z"/><path fill="#480000" d="M8 0h1v1h-1z"/><path fill="#480048" d="M9 0h1v1h-1z"/><path fill="#480091" d="M10 0h1v1h-1z"/><path fill="#4800ff" d="M11 0h1v1h-1z"/><path fill="#6d0000" d="M12 0h1v1h-1z"/><path fill="#6d0048" d="M13 0h1v1h-1z"/><path fill="#6d0091" d="M14 0h1v1h-1z"/><path fill="#6d00ff" d="M15 0h1v1h-1z"/><path fill="#910000" d="M0 1h1v1h-1z"/><path fill="#910048" d="M1 1h1v1h-1z"/><path fill="#910091" d="M2 1h1v1h-1z"/><path fill="#9100ff" d="M3 1h1v1h-1z"/><path fill="#b60000" d="M4 1h1v1h-1z"/><path fill="#b60048" d="M5 1h1v1h-1z"/><path fill="#b60091" d="M6 1h1v1h-1z"/><path fill="#b600ff" d="M7 1h1v1h-1z"/><path fill="#da0000" d="M8 1h1v1h-1z"/><path fill="#da0048" d="M9 1h1v1h-1z"/><path fill="#da0091" d="M10 1h1v1h-1z"/><path fill="#da00ff" d="M11 1h1v1h-1z"/><path fill="#ff0000" d="M12 1h1v1h-1z"/><path fill="#ff0048" d="M13 1h1v1h-1z"/><path fill="#ff0091" d="M14 1h1v1h-1z"/><path fill="#ff00ff" d="M15 1h1v1h-1z"/><path fill="#002400" d="M0 2h1v1h-1z"/><path fill="#002448" d="M1 2h1v1h-1z"/><path fill="#002491" d="M2 2h1v1h-1z"/><path fill="#0024ff" d="M3 2h1v1h-1z"/><path fill="#242400" d="M4 2h1v1h-1z"/><path fill="#242448" d="M5 2h1v1h-1z"/><path fill="#242491" d="M6 2h1v1h-1z"/><path fill="#2424ff" d="M7 2h1v1h-1z"/><path fill="#482400" d="M8 2h1v1h-1z"/><path fill="#482448" d="M9 2h1v1h-1z"/><path fill="#482491" d="M10 2h1v1h-1z"/><path fill="#4824ff" d="M11 2h1v1h-1z"/><path fill="#6d2400" d="M12 2h1v1h-1z"/><path fill="#6d2448" d="M13 2h1v1h-1z"/><path fill="#6d2491" d="M14 2h1v1h-1z"/><path fill="#6d24ff" d="M15 2h1v1h-1z"/><path fill="#912400" d="M0 3h1v1h-1z"/><path fill="#912448" d="M1 3h1v1h-1z"/><path fill="#912491" d="M2 3h1v1h-1z"/><path fill="#9124ff" d="M3 3h1v1h-1z"/><path fill="#b62400" d="M4 3h1v1h-1z"/><path fill="#b62448" d="M5 3h1v1h-1z"/><path fill="#b62491" d="M6 3h1v1h-1z"/><path fill="#b624ff" d="M7 3h1v1h-1z"/><path fill="#da2400" d="M8 3h1v1h-1z"/><path fill="#da2448" d="M9 3h1v1h-1z"/><path fill="#da2491" d="M10 3h1v1h-1z"/><path fill="#da24ff" d="M11 3h1v1h-1z"/><path fill="#ff2400" d="M12 3h1v1h-1z"/><path fill="#ff2448" d="M13 3h1v1h-1z"/><path fill="#ff2491" d="M14 3h1v1h-1z"/><path fill="#ff24ff" d="M15 3h1v1h-1z"/><path fill="#004800" d="M0 4h1v1h-1z"/><path fill="#004848" d="M1 4h1v1h-1z"/><path fill="#004891" d="M2 4h1v1h-1z"/><path fill="#0048ff" d="M3 4h1v1h-1z"/><path fill="#244800" d="M4 4h1v1h-1z"/><path fill="#244848" d="M5 4h1v1h-1z"/><path fill="#244891" d="M6 4h1v1h-1z"/><path fill="#2448ff" d="M7 4h1v1h-1z"/><path fill="#484800" d="M8 4h1v1h-1z"/><path fill="#484848" d="M9 4h1v1h-1z"/><path fill="#484891" d="M10 4h1v1h-1z"/><path fill="#4848ff" d="M11 4h1v1h-1z"/><path fill="#6d4800" d="M12 4h1v1h-1z"/><path fill="#6d4848" d="M13 4h1v1h-1z"/><path fill="#6d4891" d="M14 4h1v1h-1z"/><path fill="#6d48ff" d="M15 4h1v1h-1z"/><path fill="#914800" d="M0 5h1v1h-1z"/><path fill="#914848" d="M1 5h1v1h-1z"/><path fill="#914891" d="M2 5h1v1h-1z"/><path fill="#9148ff" d="M3 5h1v1h-1z"/><path fill="#b64800" d="M4 5h1v1h-1z"/><path fill="#b64848" d="M5 5h1v1h-1z"/><path fill="#b64891" d="M6 5h1v1h-1z"/><path fill="#b648ff" d="M7 5h1v1h-1z"/><path fill="#da4800" d="M8 5h1v1h-1z"/><path fill="#da4848" d="M9 5h1v1h-1z"/><path fill="#da4891" d="M10 5h1v1h-1z"/><path fill="#da48ff" d="M11 5h1v1h-1z"/><path fill="#ff4800" d="M12 5h1v1h-1z"/><path fill="#ff4848" d="M13 5h1v1h-1z"/><path fill="#ff4891" d="M14 5h1v1h-1z"/><path fill="#ff48ff" d="M15 5h1v1h-1z"/><path fill="#006d00" d="M0 6h1v1h-1z"/><path fill="#006d48" d="M1 6h1v1h-1z"/><path fill="#006d91" d="M2 6h1v1h-1z"/><path fill="#006dff" d="M3 6h1v1h-1z"/><path fill="#246d00" d="M4 6h1v1h-1z"/><path fill="#246d48" d="M5 6h1v1h-1z"/><path fill="#246d91" d="M6 6h1v1h-1z"/><path fill="#246dff" d="M7 6h1v1h-1z"/><path fill="#486d00" d="M8 6h1v1h-1z"/><path fill="#486d48" d="M9 6h1v1h-1z"/><path fill="#486d91" d="M10 6h1v1h-1z"/><path fill="#486dff" d="M11 6h1v1h-1z"/><path fill="#6d6d00" d="M12 6h1v1h-1z"/><path fill="#6d6d48" d="M13 6h1v1h-1z"/><path fill="#6d6d91" d="M14 6h1v1h-1z"/><path fill="#6d6dff" d="M15 6h1v1h-1z"/><path fill="#916d00" d="M0 7h1v1h-1z"/><path fill="#916d48" d="M1 7h1v1h-1z"/><path fill="#916d91" d="M2 7h1v1h-1z"/><path fill="#916dff" d="M3 7h1v1h-1z"/><path fill="#b66d00" d="M4 7h1v1h-1z"/><path fill="#b66d48" d="M5 7h1v1h-1z"/><path fill="#b66d91" d="M6 7h1v1h-1z"/><path fill="#b66dff" d="M7 7h1v1h-1z"/><path fill="#da6d00" d="M8 7h1v1h-1z"/><path fill="#da6d48" d="M9 7h1v1h-1z"/><path fill="#da6d91" d="M10 7h1v1h-1z"/><path fill="#da6dff" d="M11 7h1v1h-1z"/><path fill="#ff6d00" d="M12 7h1v1h-1z"/><path fill="#ff6d48" d="M13 7h1v1h-1z"/><path fill="#ff6d91" d="M14 7h1v1h-1z"/><path fill="#ff6dff" d="M15 7h1v1h-1z"/><path fill="#009100" d="M0 8h1v1h-1z"/><path fill="#009148" d="M1 8h1v1h-1z"/><path fill="#009191" d="M2 8h1v1h-1z"/><path fill="#0091ff" d="M3 8h1v1h-1z"/><path fill="#249100" d="M4 8h1v1h-1z"/><path fill="#249148" d="M5 8h1v1h-1z"/><path fill="#249191" d="M6 8h1v1h-1z"/><path fill="#2491ff" d="M7 8h1v1h-1z"/><path fill="#489100" d="M8 8h1v1h-1z"/><path fill="#489148" d="M9 8h1v1h-1z"/><path fill="#489191" d="M10 8h1v1h-1z"/><path fill="#4891ff" d="M11 8h1v1h-1z"/><path fill="#6d9100" d="M12 8h1v1h-1z"/><path fill="#6d9148" d="M13 8h1v1h-1z"/><path fill="#6d9191" d="M14 8h1v1h-1z"/><path fill="#6d91ff" d="M15 8h1v1h-1z"/><path fill="#919100" d="M0 9h1v1h-1z"/><path fill="#919148" d="M1 9h1v1h-1z"/><path fill="#919191" d="M2 9h1v1h-1z"/><path fill="#9191ff" d="M3 9h1v1h-1z"/><path fill="#b69100" d="M4 9h1v1h-1z"/><path fill="#b69148" d="M5 9h1v1h-1z"/><path fill="#b69191" d="M6 9h1v1h-1z"/><path fill="#b691ff" d="M7 9h1v1h-1z"/><path fill="#da9100" d="M8 9h1v1h-1z"/><path fill="#da9148" d="M9 9h1v1h-1z"/><path fill="#da9191" d="M10 9h1v1h-1z"/><path fill="#da91ff" d="M11 9h1v1h-1z"/><path fill="#ff9100" d="M12 9h1v1h-1z"/><path fill="#ff9148" d="M13 9h1v1h-1z"/><path fill="#ff9191" d="M14 9h1v1h-1z"/><path fill="#ff91ff" d="M15 9h1v1h-1z"/><path fill="#00b600" d="M0 10h1v1h-1z"/><path fill="#00b648" d="M1 10h1v1h-1z"/><path fill="#00b691" d="M2 10h1v1h-1z"/><path fill="#00b6ff" d="M3 10h1v1h-1z"/><path fill="#24b600" d="M4 10h1v1h-1z"/><path fill="#24b648" d="M5 10h1v1h-1z"/><path fill="#24b691" d="M6 10h1v1h-1z"/><path fill="#24b6ff" d="M7 10h1v1h-1z"/><path fill="#48b600" d="M8 10h1v1h-1z"/><path fill="#48b648" d="M9 10h1v1h-1z"/><path fill="#48b691" d="M10 10h1v1h-1z"/><path fill="#48b6ff" d="M11 10h1v1h-1z"/><path fill="#6db600" d="M12 10h1v1h-1z"/><path fill="#6db648" d="M13 10h1v1h-1z"/><path fill="#6db691" d="M14 10h1v1h-1z"/><path fill="#6db6ff" d="M15 10h1v1h-1z"/><path fill="#91b600" d="M0 11h1v1h-1z"/><path fill="#91b648" d="M1 11h1v1h-1z"/><path fill="#91b691" d="M2 11h1v1h-1z"/><path fill="#91b6ff" d="M3 11h1v1h-1z"/><path fill="#b6b600" d="M4 11h1v1h-1z"/><path fill="#b6b648" d="M5 11h1v1h-1z"/><path fill="#b6b691" d="M6 11h1v1h-1z"/><path fill="#b6b6ff" d="M7 11h1v1h-1z"/><path fill="#dab600" d="M8 11h1v1h-1z"/><path fill="#dab648" d="M9 11h1v1h-1z"/><path fill="#dab691" d="M10 11h1v1h-1z"/><path fill="#dab6ff" d="M11 11h1v1h-1z"/><path fill="#ffb600" d="M12 11h1v1h-1z"/><path fill="#ffb648" d="M13 11h1v1h-1z"/><path fill="#ffb691" d="M14 11h1v1h-1z"/><path fill="#ffb6ff" d="M15 11h1v1h-1z"/><path fill="#00da00" d="M0 12h1v1h-1z"/><path fill="#00da48" d="M1 12h1v1h-1z"/><path fill="#00da91" d="M2 12h1v1h-1z"/><path fill="#00daff" d="M3 12h1v1h-1z"/><path fill="#24da00" d="M4 12h1v1h-1z"/><path fill="#24da48" d="M5 12h1v1h-1z"/><path fill="#24da91" d="M6 12h1v1h-1z"/><path fill="#24daff" d="M7 12h1v1h-1z"/><path fill="#48da00" d="M8 12h1v1h-1z"/><path fill="#48da48" d="M9 12h1v1h-1z"/><path fill="#48da91" d="M10 12h1v1h-1z"/><path fill="#48daff" d="M11 12h1v1h-1z"/><path fill="#6dda00" d="M12 12h1v1h-1z"/><path fill="#6dda48" d="M13 12h1v1h-1z"/><path fill="#6dda91" d="M14 12h1v1h-1z"/><path fill="#6ddaff" d="M15 12h1v1h-1z"/><path fill="#91da00" d="M0 13h1v1h-1z"/><path fill="#91da48" d="M1 13h1v1h-1z"/><path fill="#91da91" d="M2 13h1v1h-1z"/><path fill="#91daff" d="M3 13h1v1h-1z"/><path fill="#b6da00" d="M4 13h1v1h-1z"/><path fill="#b6da48" d="M5 13h1v1h-1z"/><path fill="#b6da91" d="M6 13h1v1h-1z"/><path fill="#b6daff" d="M7 13h1v1h-1z"/><path fill="#dada00" d="M8 13h1v1h-1z"/><path fill="#dada48" d="M9 13h1v1h-1z"/><path fill="#dada91" d="M10 13h1v1h-1z"/><path fill="#dadaff" d="M11 13h1v1h-1z"/><path fill="#ffda00" d="M12 13h1v1h-1z"/><path fill="#ffda48" d="M13 13h1v1h-1z"/><path fill="#ffda91" d="M14 13h1v1h-1z"/><path fill="#ffdaff" d="M15 13h1v1h-1z"/><path fill="#00ff00" d="M0 14h1v1h-1z"/><path fill="#00ff48" d="M1 14h1v1h-1z"/><path fill="#00ff91" d="M2 14h1v1h-1z"/><path fill="#00ffff" d="M3 14h1v1h-1z"/><path fill="#24ff00" d="M4 14h1v1h-1z"/><path fill="#24ff48" d="M5 14h1v1h-1z"/><path fill="#24ff91" d="M6 14h1v1h-1z"/><path fill="#24ffff" d="M7 14h1v1h-1z"/><path fill="#48ff00" d="M8 14h1v1h-1z"/><path fill="#48ff48" d="M9 14h1v1h-1z"/><path fill="#48ff91" d="M10 14h1v1h-1z"/><path fill="#48ffff" d="M11 14h1v1h-1z"/><path fill="#6dff00" d="M12 14h1v1h-1z"/><path fill="#6dff48" d="M13 14h1v1h-1z"/><path fill="#6dff91" d="M14 14h1v1h-1z"/><path fill="#6dffff" d="M15 14h1v1h-1z"/><path fill="#91ff00" d="M0 15h1v1h-1z"/><path fill="#91ff48" d="M1 15h1v1h-1z"/><path fill="#91ff91" d="M2 15h1v1h-1z"/><path fill="#91ffff" d="M3 15h1v1h-1z"/><path fill="#b6ff00" d="M4 15h1v1h-1z"/><path fill="#b6ff48" d="M5 15h1v1h-1z"/><path fill="#b6ff91" d="M6 15h1v1h-1z"/><path fill="#b6ffff" d="M7 15h1v1h-1z"/><path fill="#daff00" d="M8 15h1v1h-1z"/><path fill="#daff48" d="M9 15h1v1h-1z"/><path fill="#daff91" d="M10 15h1v1h-1z"/><path fill="#daffff" d="M11 15h1v1h-1z"/><path fill="#ffff00" d="M12 15h1v1h-1z"/><path fill="#ffff48" d="M13 15h1v1h-1z"/><path fill="#ffff91" d="M14 15h1v1h-1z"/><path fill="#ffffff" d="M15 15h1v1h-1z"/></svg><h3>MSX2</h3><p>どの絵でも同じ色</p></li>
+      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="春のパレット。背景画の9.0行と、その下にスプライト用の7行。"><path fill="#291818" d="M1 0h1v1h-1zM5 0h1v1h-1z"/><path fill="#736252" d="M2 0h1v1h-1z"/><path fill="#eeeed5" d="M3 0h1v1h-1z"/><path fill="#c5c5b4" d="M4 0h1v1h-1z"/><path fill="#837b52" d="M6 0h1v1h-1z"/><path fill="#4a3931" d="M7 0h1v1h-1z"/><path fill="#523931" d="M8 0h1v1h-1z"/><path fill="#524a39" d="M9 0h1v1h-1z"/><path fill="#525241" d="M10 0h1v1h-1z"/><path fill="#5a524a" d="M11 0h1v1h-1z"/><path fill="#5a5a39" d="M12 0h1v1h-1z"/><path fill="#735241" d="M13 0h1v1h-1z"/><path fill="#6a5a52" d="M14 0h1v1h-1z"/><path fill="#625a4a" d="M15 0h1v1h-1z"/><path fill="#735a4a" d="M0 1h1v1h-1z"/><path fill="#735a52" d="M1 1h1v1h-1z"/><path fill="#6a625a" d="M2 1h1v1h-1z"/><path fill="#6a6241" d="M3 1h1v1h-1z"/><path fill="#735a8b" d="M4 1h1v1h-1zM2 14.5h1v1h-1z"/><path fill="#734aac" d="M5 1h1v1h-1z"/><path fill="#835a5a" d="M6 1h1v1h-1z"/><path fill="#6a6a52" d="M7 1h1v1h-1z"/><path fill="#7b6252" d="M8 1h1v1h-1z"/><path fill="#6a6a62" d="M9 1h1v1h-1z"/><path fill="#9c5252" d="M10 1h1v1h-1z"/><path fill="#b4315a" d="M11 1h1v1h-1zM1 11.5h1v1h-1z"/><path fill="#736a62" d="M12 1h1v1h-1z"/><path fill="#836a62" d="M13 1h1v1h-1z"/><path fill="#836a52" d="M14 1h1v1h-1z"/><path fill="#73734a" d="M15 1h1v1h-1z"/><path fill="#946262" d="M0 2h1v1h-1z"/><path fill="#ac5262" d="M1 2h1v1h-1z"/><path fill="#7b736a" d="M2 2h1v1h-1z"/><path fill="#bd4162" d="M3 2h1v1h-1zM3 11.5h1v1h-1z"/><path fill="#83735a" d="M4 2h1v1h-1z"/><path fill="#8362b4" d="M5 2h1v1h-1z"/><path fill="#946a6a" d="M6 2h1v1h-1z"/><path fill="#8b736a" d="M7 2h1v1h-1z"/><path fill="#393120" d="M8 2h1v1h-1z"/><path fill="#b45a73" d="M9 2h1v1h-1z"/><path fill="#837b6a" d="M10 2h1v1h-1z"/><path fill="#737b9c" d="M11 2h1v1h-1z"/><path fill="#4a7bc5" d="M12 2h1v1h-1z"/><path fill="#cd4a73" d="M13 2h1v1h-1z"/><path fill="#947b62" d="M14 2h1v1h-1zM2 12.5h1v1h-1z"/><path fill="#ac6a62" d="M15 2h1v1h-1z"/><path fill="#8b8362" d="M0 3h1v1h-1z"/><path fill="#947b73" d="M1 3h1v1h-1z"/><path fill="#9c7373" d="M2 3h1v1h-1z"/><path fill="#8b837b" d="M3 3h1v1h-1z"/><path fill="#8b8352" d="M4 3h1v1h-1z"/><path fill="#94836a" d="M5 3h1v1h-1z"/><path fill="#9c7b7b" d="M6 3h1v1h-1z"/><path fill="#738bac" d="M7 3h1v1h-1zM1 10.5h1v1h-1z"/><path fill="#c56273" d="M8 3h1v1h-1z"/><path fill="#947bbd" d="M9 3h1v1h-1z"/><path fill="#d55a7b" d="M10 3h1v1h-1z"/><path fill="#9c8b6a" d="M11 3h1v1h-1z"/><path fill="#9c73d5" d="M12 3h1v1h-1z"/><path fill="#948b83" d="M13 3h1v1h-1z"/><path fill="#a48383" d="M14 3h1v1h-1z"/><path fill="#94945a" d="M15 3h1v1h-1z"/><path fill="#bd7b6a" d="M0 4h1v1h-1z"/><path fill="#e65a8b" d="M1 4h1v1h-1z"/><path fill="#bd7b83" d="M2 4h1v1h-1z"/><path fill="#9c947b" d="M3 4h1v1h-1z"/><path fill="#a48b8b" d="M4 4h1v1h-1z"/><path fill="#d56a8b" d="M5 4h1v1h-1z"/><path fill="#d57b31" d="M6 4h1v1h-1z"/><path fill="#9c948b" d="M7 4h1v1h-1z"/><path fill="#e6628b" d="M8 4h1v1h-1z"/><path fill="#a47be6" d="M9 4h1v1h-1z"/><path fill="#ac948b" d="M10 4h1v1h-1zM5 12.5h1v1h-1z"/><path fill="#a49c6a" d="M11 4h1v1h-1z"/><path fill="#629cde" d="M12 4h1v1h-1z"/><path fill="#bd9452" d="M13 4h1v1h-1zM1 9.5h1v1h-1z"/><path fill="#a49c94" d="M14 4h1v1h-1z"/><path fill="#ac9494" d="M15 4h1v1h-1z"/><path fill="#ee739c" d="M0 5h1v1h-1zM14 11.5h1v1h-1z"/><path fill="#c5948b" d="M1 5h1v1h-1z"/><path fill="#aca462" d="M2 5h1v1h-1z"/><path fill="#a4a48b" d="M3 5h1v1h-1z"/><path fill="#b49c83" d="M4 5h1v1h-1z"/><path fill="#7ba4d5" d="M5 5h1v1h-1z"/><path fill="#cd9494" d="M6 5h1v1h-1z"/><path fill="#de8bac" d="M7 5h1v1h-1z"/><path fill="#aca49c" d="M8 5h1v1h-1z"/><path fill="#b49cde" d="M9 5h1v1h-1z"/><path fill="#6ab4ee" d="M10 5h1v1h-1z"/><path fill="#d59c9c" d="M11 5h1v1h-1z"/><path fill="#bdac94" d="M12 5h1v1h-1z"/><path fill="#c5a4a4" d="M13 5h1v1h-1z"/><path fill="#bdac7b" d="M14 5h1v1h-1z"/><path fill="#b4b46a" d="M15 5h1v1h-1z"/><path fill="#d5ac41" d="M0 6h1v1h-1z"/><path fill="#dea4a4" d="M1 6h1v1h-1z"/><path fill="#bdb4a4" d="M2 6h1v1h-1z"/><path fill="#e69cb4" d="M3 6h1v1h-1zM6 13.5h1v1h-1z"/><path fill="#cdb473" d="M4 6h1v1h-1z"/><path fill="#c5b49c" d="M5 6h1v1h-1z"/><path fill="#94bde6" d="M6 6h1v1h-1z"/><path fill="#83c5f6" d="M7 6h1v1h-1z"/><path fill="#c5bd73" d="M8 6h1v1h-1z"/><path fill="#e6acac" d="M9 6h1v1h-1z"/><path fill="#cdbd94" d="M10 6h1v1h-1z"/><path fill="#d5b4ac" d="M11 6h1v1h-1z"/><path fill="#c5bdbd" d="M12 6h1v1h-1z"/><path fill="#cdacee" d="M13 6h1v1h-1z"/><path fill="#eeb439" d="M14 6h1v1h-1z"/><path fill="#d5c5ac" d="M15 6h1v1h-1z"/><path fill="#f6acc5" d="M0 7h1v1h-1z"/><path fill="#e6bdbd" d="M1 7h1v1h-1z"/><path fill="#d5c594" d="M2 7h1v1h-1z"/><path fill="#d5cd7b" d="M3 7h1v1h-1z"/><path fill="#cdcdbd" d="M4 7h1v1h-1z"/><path fill="#9cd5f6" d="M5 7h1v1h-1z"/><path fill="#dec5a4" d="M6 7h1v1h-1z"/><path fill="#f6c539" d="M7 7h1v1h-1z"/><path fill="#eec5bd" d="M8 7h1v1h-1z"/><path fill="#bdcde6" d="M9 7h1v1h-1zM13 10.5h1v1h-1z"/><path fill="#e6cda4" d="M10 7h1v1h-1z"/><path fill="#decdb4" d="M11 7h1v1h-1z"/><path fill="#f6c5de" d="M12 7h1v1h-1z"/><path fill="#eecdcd" d="M13 7h1v1h-1z"/><path fill="#f6d54a" d="M14 7h1v1h-1z"/><path fill="#e6d5c5" d="M15 7h1v1h-1z"/><path fill="#e6d5ac" d="M0 8h1v1h-1z"/><path fill="#f6d5cd" d="M1 8h1v1h-1z"/><path fill="#eedebd" d="M2 8h1v1h-1z"/><path fill="#cde6f6" d="M3 8h1v1h-1z"/><path fill="#e6ded5" d="M4 8h1v1h-1zM13 12.5h1v1h-1z"/><path fill="#ffde5a" d="M5 8h1v1h-1zM12 9.5h1v1h-1z"/><path fill="#f6ded5" d="M6 8h1v1h-1z"/><path fill="#ffdeee" d="M7 8h1v1h-1z"/><path fill="#f6eed5" d="M8 8h1v1h-1z"/><path fill="#ffee6a" d="M9 8h1v1h-1zM13 9.5h1v1h-1z"/><path fill="#f6e6ee" d="M10 8h1v1h-1zM14 13.5h1v1h-1z"/><path fill="#eeeee6" d="M11 8h1v1h-1zM14 12.5h1v1h-1z"/><path fill="#f6f6e6" d="M12 8h1v1h-1z"/><path fill="#fff6de" d="M13 8h1v1h-1z"/><path fill="#ffff94" d="M14 8h1v1h-1z"/><path fill="#fff6f6" d="M15 8h1v1h-1z"/><path fill="#c5ac62" d="M2 9.5h1v1h-1z"/><path fill="#ee9c20" d="M3 9.5h1v1h-1z"/><path fill="#dea420" d="M4 9.5h1v1h-1z"/><path fill="#d5ac52" d="M5 9.5h1v1h-1z"/><path fill="#cdbd6a" d="M6 9.5h1v1h-1z"/><path fill="#eeb429" d="M7 9.5h1v1h-1z"/><path fill="#f6c531" d="M8 9.5h1v1h-1z"/><path fill="#decd7b" d="M9 9.5h1v1h-1z"/><path fill="#ffcd39" d="M10 9.5h1v1h-1z"/><path fill="#ffd54a" d="M11 9.5h1v1h-1z"/><path fill="#fff66a" d="M14 9.5h1v1h-1z"/><path fill="#ffff8b" d="M15 9.5h1v1h-1z"/><path fill="#5294de" d="M2 10.5h1v1h-1z"/><path fill="#7b9ccd" d="M3 10.5h1v1h-1z"/><path fill="#62a4e6" d="M4 10.5h1v1h-1z"/><path fill="#73acee" d="M5 10.5h1v1h-1z"/><path fill="#83acde" d="M6 10.5h1v1h-1z"/><path fill="#7bbdf6" d="M7 10.5h1v1h-1z"/><path fill="#8bbdde" d="M8 10.5h1v1h-1z"/><path fill="#83c5ff" d="M9 10.5h1v1h-1z"/><path fill="#94c5ee" d="M10 10.5h1v1h-1z"/><path fill="#a4cdee" d="M11 10.5h1v1h-1z"/><path fill="#9cd5ff" d="M12 10.5h1v1h-1z"/><path fill="#d5e6f6" d="M14 10.5h1v1h-1z"/><path fill="#eeeef6" d="M15 10.5h1v1h-1z"/><path fill="#9c5a62" d="M2 11.5h1v1h-1z"/><path fill="#b4526a" d="M4 11.5h1v1h-1z"/><path fill="#c54a6a" d="M5 11.5h1v1h-1z"/><path fill="#cd4a7b" d="M6 11.5h1v1h-1z"/><path fill="#b46a62" d="M7 11.5h1v1h-1z"/><path fill="#cd627b" d="M8 11.5h1v1h-1z"/><path fill="#de5a7b" d="M9 11.5h1v1h-1z"/><path fill="#de5a83" d="M10 11.5h1v1h-1z"/><path fill="#cd835a" d="M11 11.5h1v1h-1z"/><path fill="#e66294" d="M12 11.5h1v1h-1z"/><path fill="#de6a8b" d="M13 11.5h1v1h-1z"/><path fill="#ee7ba4" d="M15 11.5h1v1h-1z"/><path fill="#a46a5a" d="M1 12.5h1v1h-1z"/><path fill="#a48362" d="M3 12.5h1v1h-1z"/><path fill="#b47b6a" d="M4 12.5h1v1h-1z"/><path fill="#94ac6a" d="M6 12.5h1v1h-1z"/><path fill="#b4a494" d="M7 12.5h1v1h-1z"/><path fill="#bdaca4" d="M8 12.5h1v1h-1z"/><path fill="#94c57b" d="M9 12.5h1v1h-1z"/><path fill="#a4bd94" d="M10 12.5h1v1h-1z"/><path fill="#c5bdb4" d="M11 12.5h1v1h-1z"/><path fill="#d5cdc5" d="M12 12.5h1v1h-1z"/><path fill="#fffff6" d="M15 12.5h1v1h-1z"/><path fill="#c56a83" d="M1 13.5h1v1h-1z"/><path fill="#bd8394" d="M2 13.5h1v1h-1z"/><path fill="#de7b9c" d="M3 13.5h1v1h-1z"/><path fill="#c594a4" d="M4 13.5h1v1h-1z"/><path fill="#de8b9c" d="M5 13.5h1v1h-1z"/><path fill="#deacbd" d="M7 13.5h1v1h-1z"/><path fill="#f6accd" d="M8 13.5h1v1h-1z"/><path fill="#eebdc5" d="M9 13.5h1v1h-1z"/><path fill="#e6c5d5" d="M10 13.5h1v1h-1z"/><path fill="#ffc5d5" d="M11 13.5h1v1h-1z"/><path fill="#f6cdde" d="M12 13.5h1v1h-1z"/><path fill="#ffd5e6" d="M13 13.5h1v1h-1z"/><path fill="#fff6ff" d="M15 13.5h1v1h-1z"/><path fill="#73529c" d="M1 14.5h1v1h-1z"/><path fill="#7b5aac" d="M3 14.5h1v1h-1z"/><path fill="#8362bd" d="M4 14.5h1v1h-1z"/><path fill="#8b6aa4" d="M5 14.5h1v1h-1z"/><path fill="#837b73" d="M6 14.5h1v1h-1z"/><path fill="#946ac5" d="M7 14.5h1v1h-1z"/><path fill="#9473c5" d="M8 14.5h1v1h-1z"/><path fill="#948b8b" d="M9 14.5h1v1h-1z"/><path fill="#a483d5" d="M10 14.5h1v1h-1z"/><path fill="#a483c5" d="M11 14.5h1v1h-1z"/><path fill="#ac94cd" d="M12 14.5h1v1h-1z"/><path fill="#bd94ee" d="M13 14.5h1v1h-1z"/><path fill="#c5acee" d="M14 14.5h1v1h-1z"/><path fill="#d5bdf6" d="M15 14.5h1v1h-1z"/><path fill="#f66a9c" d="M1 15.5h1v1h-1z"/><path fill="#52b4ee" d="M2 15.5h1v1h-1z"/><path fill="#ffc539" d="M3 15.5h1v1h-1z"/><path fill="#a47bee" d="M4 15.5h1v1h-1z"/><path fill="#6a7b94" d="M5 15.5h1v1h-1z"/><path fill="#7b94a4" d="M6 15.5h1v1h-1z"/><path fill="#94a4b4" d="M7 15.5h1v1h-1z"/><path fill="#9cb4cd" d="M8 15.5h1v1h-1z"/><path fill="#a4bdd5" d="M9 15.5h1v1h-1z"/><path fill="#b4cdde" d="M10 15.5h1v1h-1z"/><path fill="#c5d5de" d="M11 15.5h1v1h-1z"/><path fill="#cddee6" d="M12 15.5h1v1h-1z"/><path fill="#dee6ee" d="M13 15.5h1v1h-1z"/><path fill="#deeef6" d="M14 15.5h1v1h-1z"/><path fill="#eef6f6" d="M15 15.5h1v1h-1z"/></svg><h3>春</h3></li>
+      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="夏のパレット。背景画の9.0行と、その下にスプライト用の7行。"><path fill="#291818" d="M1 0h1v1h-1z"/><path fill="#736252" d="M2 0h1v1h-1z"/><path fill="#eeeed5" d="M3 0h1v1h-1zM10 8h1v1h-1z"/><path fill="#c5c5b4" d="M4 0h1v1h-1z"/><path fill="#201818" d="M5 0h1v1h-1z"/><path fill="#202920" d="M6 0h1v1h-1z"/><path fill="#b4206a" d="M7 0h1v1h-1z"/><path fill="#313929" d="M8 0h1v1h-1z"/><path fill="#314129" d="M9 0h1v1h-1z"/><path fill="#394131" d="M10 0h1v1h-1z"/><path fill="#523929" d="M11 0h1v1h-1z"/><path fill="#394a29" d="M12 0h1v1h-1z"/><path fill="#414a31" d="M13 0h1v1h-1z"/><path fill="#414a39" d="M14 0h1v1h-1z"/><path fill="#8b0041" d="M15 0h1v1h-1z"/><path fill="#624120" d="M0 1h1v1h-1z"/><path fill="#5a4a39" d="M1 1h1v1h-1z"/><path fill="#415231" d="M2 1h1v1h-1z"/><path fill="#4a5241" d="M3 1h1v1h-1z"/><path fill="#832941" d="M4 1h1v1h-1z"/><path fill="#4a5a31" d="M5 1h1v1h-1z"/><path fill="#4a5a39" d="M6 1h1v1h-1z"/><path fill="#5a5a41" d="M7 1h1v1h-1z"/><path fill="#4a5a4a" d="M8 1h1v1h-1z"/><path fill="#7b414a" d="M9 1h1v1h-1zM4 11.5h1v1h-1z"/><path fill="#9c1052" d="M10 1h1v1h-1z"/><path fill="#4a6239" d="M11 1h1v1h-1z"/><path fill="#4a624a" d="M12 1h1v1h-1z"/><path fill="#526239" d="M13 1h1v1h-1z"/><path fill="#735239" d="M14 1h1v1h-1z"/><path fill="#5a6252" d="M15 1h1v1h-1z"/><path fill="#526a4a" d="M0 2h1v1h-1z"/><path fill="#6a5a83" d="M1 2h1v1h-1z"/><path fill="#526a39" d="M2 2h1v1h-1z"/><path fill="#7b5a4a" d="M3 2h1v1h-1z"/><path fill="#626a41" d="M4 2h1v1h-1z"/><path fill="#5a6a5a" d="M5 2h1v1h-1z"/><path fill="#6a6a4a" d="M6 2h1v1h-1z"/><path fill="#7b4aac" d="M7 2h1v1h-1z"/><path fill="#293120" d="M8 2h1v1h-1z"/><path fill="#627341" d="M9 2h1v1h-1z"/><path fill="#62734a" d="M10 2h1v1h-1z"/><path fill="#6a7362" d="M11 2h1v1h-1z"/><path fill="#627362" d="M12 2h1v1h-1z"/><path fill="#b43973" d="M13 2h1v1h-1zM10 11.5h1v1h-1z"/><path fill="#627b41" d="M14 2h1v1h-1z"/><path fill="#94626a" d="M15 2h1v1h-1z"/><path fill="#297b8b" d="M0 3h1v1h-1z"/><path fill="#6a7b4a" d="M1 3h1v1h-1z"/><path fill="#6a7b6a" d="M2 3h1v1h-1z"/><path fill="#7b7b5a" d="M3 3h1v1h-1z"/><path fill="#737b4a" d="M4 3h1v1h-1z"/><path fill="#c53983" d="M5 3h1v1h-1z"/><path fill="#9462bd" d="M6 3h1v1h-1z"/><path fill="#a47329" d="M7 3h1v1h-1z"/><path fill="#6a834a" d="M8 3h1v1h-1z"/><path fill="#527bb4" d="M9 3h1v1h-1z"/><path fill="#73835a" d="M10 3h1v1h-1z"/><path fill="#7b7b73" d="M11 3h1v1h-1z"/><path fill="#8b6aa4" d="M12 3h1v1h-1z"/><path fill="#b45a83" d="M13 3h1v1h-1z"/><path fill="#6a836a" d="M14 3h1v1h-1z"/><path fill="#947b62" d="M15 3h1v1h-1z"/><path fill="#7b8b52" d="M0 4h1v1h-1z"/><path fill="#7b8b7b" d="M1 4h1v1h-1z"/><path fill="#83836a" d="M2 4h1v1h-1z"/><path fill="#7b944a" d="M3 4h1v1h-1z"/><path fill="#838b5a" d="M4 4h1v1h-1z"/><path fill="#7b9483" d="M5 4h1v1h-1z"/><path fill="#a473cd" d="M6 4h1v1h-1z"/><path fill="#948b73" d="M7 4h1v1h-1z"/><path fill="#cd6a4a" d="M8 4h1v1h-1z"/><path fill="#de5a94" d="M9 4h1v1h-1zM15 11.5h1v1h-1z"/><path fill="#83945a" d="M10 4h1v1h-1z"/><path fill="#6a94c5" d="M11 4h1v1h-1zM5 10.5h1v1h-1z"/><path fill="#8b948b" d="M12 4h1v1h-1z"/><path fill="#6294de" d="M13 4h1v1h-1zM6 10.5h1v1h-1z"/><path fill="#a483ac" d="M14 4h1v1h-1z"/><path fill="#c5739c" d="M15 4h1v1h-1z"/><path fill="#bd8b39" d="M0 5h1v1h-1z"/><path fill="#a47be6" d="M1 5h1v1h-1z"/><path fill="#8b9c5a" d="M2 5h1v1h-1z"/><path fill="#8b9c8b" d="M3 5h1v1h-1z"/><path fill="#ac83cd" d="M4 5h1v1h-1zM10 14.5h1v1h-1z"/><path fill="#9c9c7b" d="M5 5h1v1h-1z"/><path fill="#bd83c5" d="M6 5h1v1h-1z"/><path fill="#ac9c62" d="M7 5h1v1h-1z"/><path fill="#9cac62" d="M8 5h1v1h-1z"/><path fill="#ee6aa4" d="M9 5h1v1h-1z"/><path fill="#94ac8b" d="M10 5h1v1h-1z"/><path fill="#bd83e6" d="M11 5h1v1h-1z"/><path fill="#b49c83" d="M12 5h1v1h-1z"/><path fill="#7ba4e6" d="M13 5h1v1h-1z"/><path fill="#aca48b" d="M14 5h1v1h-1z"/><path fill="#b49ccd" d="M15 5h1v1h-1z"/><path fill="#bd94de" d="M0 6h1v1h-1zM11 14.5h1v1h-1z"/><path fill="#a4b462" d="M1 6h1v1h-1z"/><path fill="#de8bb4" d="M2 6h1v1h-1z"/><path fill="#a4b47b" d="M3 6h1v1h-1z"/><path fill="#5ab4ee" d="M4 6h1v1h-1z"/><path fill="#cd9cac" d="M5 6h1v1h-1z"/><path fill="#9cb49c" d="M6 6h1v1h-1z"/><path fill="#d5a439" d="M7 6h1v1h-1z"/><path fill="#94b4b4" d="M8 6h1v1h-1z"/><path fill="#b4ac94" d="M9 6h1v1h-1z"/><path fill="#acbd6a" d="M10 6h1v1h-1z"/><path fill="#8bb4f6" d="M11 6h1v1h-1zM11 10.5h1v1h-1z"/><path fill="#bdb4c5" d="M12 6h1v1h-1z"/><path fill="#acbd9c" d="M13 6h1v1h-1z"/><path fill="#b4b4ac" d="M14 6h1v1h-1z"/><path fill="#c5b483" d="M15 6h1v1h-1z"/><path fill="#c5b49c" d="M0 7h1v1h-1z"/><path fill="#cdb473" d="M1 7h1v1h-1z"/><path fill="#b4c594" d="M2 7h1v1h-1z"/><path fill="#eea4c5" d="M3 7h1v1h-1z"/><path fill="#eeb431" d="M4 7h1v1h-1z"/><path fill="#bdc573" d="M5 7h1v1h-1z"/><path fill="#b4c5bd" d="M6 7h1v1h-1z"/><path fill="#c5bda4" d="M7 7h1v1h-1z"/><path fill="#9cc5f6" d="M8 7h1v1h-1z"/><path fill="#deacf6" d="M9 7h1v1h-1z"/><path fill="#cdc594" d="M10 7h1v1h-1z"/><path fill="#d5c5ac" d="M11 7h1v1h-1z"/><path fill="#b4cdbd" d="M12 7h1v1h-1z"/><path fill="#c5cda4" d="M13 7h1v1h-1z"/><path fill="#cdcd7b" d="M14 7h1v1h-1z"/><path fill="#ffc541" d="M15 7h1v1h-1z"/><path fill="#f6bdde" d="M0 8h1v1h-1zM12 13.5h1v1h-1z"/><path fill="#c5d5c5" d="M1 8h1v1h-1z"/><path fill="#ded5bd" d="M2 8h1v1h-1z"/><path fill="#bdd5ff" d="M3 8h1v1h-1z"/><path fill="#ffd552" d="M4 8h1v1h-1z"/><path fill="#d5decd" d="M5 8h1v1h-1z"/><path fill="#ffcdee" d="M6 8h1v1h-1z"/><path fill="#eee683" d="M7 8h1v1h-1zM13 9.5h1v1h-1z"/><path fill="#ffe65a" d="M8 8h1v1h-1zM14 9.5h1v1h-1z"/><path fill="#ffdef6" d="M9 8h1v1h-1zM15 13.5h1v1h-1z"/><path fill="#deeeee" d="M11 8h1v1h-1z"/><path fill="#ffeebd" d="M12 8h1v1h-1z"/><path fill="#fff67b" d="M13 8h1v1h-1zM15 9.5h1v1h-1z"/><path fill="#f6f6e6" d="M14 8h1v1h-1zM12 12.5h1v1h-1z"/><path fill="#ffffff" d="M15 8h1v1h-1zM15 12.5h1v1h-1z"/><path fill="#523118" d="M1 9.5h1v1h-1z"/><path fill="#7b5229" d="M2 9.5h1v1h-1z"/><path fill="#947331" d="M3 9.5h1v1h-1z"/><path fill="#ac8331" d="M4 9.5h1v1h-1z"/><path fill="#b4944a" d="M5 9.5h1v1h-1z"/><path fill="#cda44a" d="M6 9.5h1v1h-1z"/><path fill="#eeac18" d="M7 9.5h1v1h-1z"/><path fill="#d5bd62" d="M8 9.5h1v1h-1z"/><path fill="#d5cd73" d="M9 9.5h1v1h-1z"/><path fill="#ffbd31" d="M10 9.5h1v1h-1z"/><path fill="#ffcd4a" d="M11 9.5h1v1h-1z"/><path fill="#f6d562" d="M12 9.5h1v1h-1z"/><path fill="#5a7ba4" d="M1 10.5h1v1h-1z"/><path fill="#527bc5" d="M2 10.5h1v1h-1z"/><path fill="#6a8bb4" d="M3 10.5h1v1h-1z"/><path fill="#5a8bd5" d="M4 10.5h1v1h-1z"/><path fill="#73a4e6" d="M7 10.5h1v1h-1z"/><path fill="#83a4cd" d="M8 10.5h1v1h-1z"/><path fill="#7bacee" d="M9 10.5h1v1h-1z"/><path fill="#8bace6" d="M10 10.5h1v1h-1z"/><path fill="#94bdf6" d="M12 10.5h1v1h-1z"/><path fill="#a4c5f6" d="M13 10.5h1v1h-1z"/><path fill="#accdff" d="M14 10.5h1v1h-1z"/><path fill="#c5deff" d="M15 10.5h1v1h-1z"/><path fill="#8b1841" d="M1 11.5h1v1h-1z"/><path fill="#6a4a41" d="M2 11.5h1v1h-1z"/><path fill="#9c0852" d="M3 11.5h1v1h-1z"/><path fill="#6a6241" d="M5 11.5h1v1h-1z"/><path fill="#ac2062" d="M6 11.5h1v1h-1z"/><path fill="#835a5a" d="M7 11.5h1v1h-1z"/><path fill="#945262" d="M8 11.5h1v1h-1z"/><path fill="#ac416a" d="M9 11.5h1v1h-1z"/><path fill="#bd3173" d="M11 11.5h1v1h-1z"/><path fill="#c54183" d="M12 11.5h1v1h-1z"/><path fill="#b45a7b" d="M13 11.5h1v1h-1z"/><path fill="#cd4183" d="M14 11.5h1v1h-1z"/><path fill="#9ca48b" d="M1 12.5h1v1h-1z"/><path fill="#acac9c" d="M2 12.5h1v1h-1z"/><path fill="#b4bdac" d="M3 12.5h1v1h-1z"/><path fill="#c5bdac" d="M4 12.5h1v1h-1z"/><path fill="#cdcdbd" d="M5 12.5h1v1h-1z"/><path fill="#ded5c5" d="M6 12.5h1v1h-1z"/><path fill="#deded5" d="M7 12.5h1v1h-1z"/><path fill="#e6decd" d="M8 12.5h1v1h-1z"/><path fill="#eee6d5" d="M9 12.5h1v1h-1z"/><path fill="#e6e6e6" d="M10 12.5h1v1h-1z"/><path fill="#f6eede" d="M11 12.5h1v1h-1z"/><path fill="#fff6ee" d="M13 12.5h1v1h-1z"/><path fill="#fffff6" d="M14 12.5h1v1h-1z"/><path fill="#946a73" d="M1 13.5h1v1h-1z"/><path fill="#b46a94" d="M2 13.5h1v1h-1z"/><path fill="#bd7b94" d="M3 13.5h1v1h-1z"/><path fill="#cd7ba4" d="M4 13.5h1v1h-1z"/><path fill="#d58bb4" d="M5 13.5h1v1h-1z"/><path fill="#e68bbd" d="M6 13.5h1v1h-1z"/><path fill="#cda4b4" d="M7 13.5h1v1h-1z"/><path fill="#e69cc5" d="M8 13.5h1v1h-1z"/><path fill="#e6a4c5" d="M9 13.5h1v1h-1z"/><path fill="#eea4cd" d="M10 13.5h1v1h-1z"/><path fill="#eeb4d5" d="M11 13.5h1v1h-1z"/><path fill="#ffc5ee" d="M13 13.5h1v1h-1z"/><path fill="#ffd5f6" d="M14 13.5h1v1h-1z"/><path fill="#62527b" d="M1 14.5h1v1h-1z"/><path fill="#7b4aa4" d="M2 14.5h1v1h-1z"/><path fill="#7b629c" d="M3 14.5h1v1h-1z"/><path fill="#8b52b4" d="M4 14.5h1v1h-1z"/><path fill="#8b62b4" d="M5 14.5h1v1h-1z"/><path fill="#9c6ac5" d="M6 14.5h1v1h-1z"/><path fill="#947ba4" d="M7 14.5h1v1h-1z"/><path fill="#ac73d5" d="M8 14.5h1v1h-1z"/><path fill="#ac8bb4" d="M9 14.5h1v1h-1z"/><path fill="#c58bee" d="M12 14.5h1v1h-1z"/><path fill="#c5a4b4" d="M13 14.5h1v1h-1z"/><path fill="#d5a4f6" d="M14 14.5h1v1h-1z"/><path fill="#deb4f6" d="M15 14.5h1v1h-1z"/><path fill="#f66a9c" d="M1 15.5h1v1h-1z"/><path fill="#52b4ee" d="M2 15.5h1v1h-1z"/><path fill="#ffc539" d="M3 15.5h1v1h-1z"/><path fill="#a47bee" d="M4 15.5h1v1h-1z"/><path fill="#62738b" d="M5 15.5h1v1h-1z"/><path fill="#738ba4" d="M6 15.5h1v1h-1z"/><path fill="#8ba4b4" d="M7 15.5h1v1h-1z"/><path fill="#9cb4cd" d="M8 15.5h1v1h-1z"/><path fill="#acbdd5" d="M9 15.5h1v1h-1z"/><path fill="#b4cdde" d="M10 15.5h1v1h-1z"/><path fill="#c5d5de" d="M11 15.5h1v1h-1z"/><path fill="#d5dee6" d="M12 15.5h1v1h-1z"/><path fill="#dee6ee" d="M13 15.5h1v1h-1z"/><path fill="#e6eef6" d="M14 15.5h1v1h-1z"/><path fill="#eef6f6" d="M15 15.5h1v1h-1z"/></svg><h3>夏</h3></li>
+      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="秋のパレット。背景画の9.0行と、その下にスプライト用の7行。"><path fill="#291818" d="M1 0h1v1h-1z"/><path fill="#736252" d="M2 0h1v1h-1z"/><path fill="#eeeed5" d="M3 0h1v1h-1zM12 8h1v1h-1z"/><path fill="#c5c5b4" d="M4 0h1v1h-1z"/><path fill="#201818" d="M5 0h1v1h-1z"/><path fill="#292918" d="M6 0h1v1h-1z"/><path fill="#313120" d="M7 0h1v1h-1z"/><path fill="#3962b4" d="M8 0h1v1h-1zM2 10.5h1v1h-1z"/><path fill="#413129" d="M9 0h1v1h-1z"/><path fill="#413920" d="M10 0h1v1h-1z"/><path fill="#6a2018" d="M11 0h1v1h-1z"/><path fill="#4a3931" d="M12 0h1v1h-1z"/><path fill="#5a3120" d="M13 0h1v1h-1z"/><path fill="#4a4129" d="M14 0h1v1h-1z"/><path fill="#524131" d="M15 0h1v1h-1z"/><path fill="#524a39" d="M0 1h1v1h-1z"/><path fill="#7b2920" d="M1 1h1v1h-1z"/><path fill="#6a3920" d="M2 1h1v1h-1z"/><path fill="#524a29" d="M3 1h1v1h-1z"/><path fill="#5a4a39" d="M4 1h1v1h-1z"/><path fill="#833120" d="M5 1h1v1h-1z"/><path fill="#734129" d="M6 1h1v1h-1z"/><path fill="#624a39" d="M7 1h1v1h-1z"/><path fill="#5a5229" d="M8 1h1v1h-1z"/><path fill="#625241" d="M9 1h1v1h-1z"/><path fill="#834129" d="M10 1h1v1h-1z"/><path fill="#943120" d="M11 1h1v1h-1z"/><path fill="#625a31" d="M12 1h1v1h-1z"/><path fill="#735239" d="M13 1h1v1h-1z"/><path fill="#5a5a5a" d="M14 1h1v1h-1z"/><path fill="#6a5a4a" d="M15 1h1v1h-1z"/><path fill="#8b4a31" d="M0 2h1v1h-1z"/><path fill="#735a4a" d="M1 2h1v1h-1z"/><path fill="#6a6239" d="M2 2h1v1h-1z"/><path fill="#8b5231" d="M3 2h1v1h-1z"/><path fill="#6a6252" d="M4 2h1v1h-1z"/><path fill="#a44129" d="M5 2h1v1h-1z"/><path fill="#835273" d="M6 2h1v1h-1zM2 14.5h1v1h-1z"/><path fill="#7b5a41" d="M7 2h1v1h-1z"/><path fill="#522018" d="M8 2h1v1h-1z"/><path fill="#834aa4" d="M9 2h1v1h-1z"/><path fill="#945231" d="M10 2h1v1h-1z"/><path fill="#b42929" d="M11 2h1v1h-1z"/><path fill="#7b624a" d="M12 2h1v1h-1z"/><path fill="#626a8b" d="M13 2h1v1h-1z"/><path fill="#7b6a39" d="M14 2h1v1h-1z"/><path fill="#736a5a" d="M15 2h1v1h-1z"/><path fill="#52736a" d="M0 3h1v1h-1z"/><path fill="#8b6241" d="M1 3h1v1h-1z"/><path fill="#b44a31" d="M2 3h1v1h-1z"/><path fill="#945a8b" d="M3 3h1v1h-1z"/><path fill="#9c5a39" d="M4 3h1v1h-1z"/><path fill="#836a4a" d="M5 3h1v1h-1z"/><path fill="#a45a4a" d="M6 3h1v1h-1z"/><path fill="#737341" d="M7 3h1v1h-1z"/><path fill="#7b735a" d="M8 3h1v1h-1z"/><path fill="#c53931" d="M9 3h1v1h-1z"/><path fill="#4173c5" d="M10 3h1v1h-1z"/><path fill="#8b7341" d="M11 3h1v1h-1z"/><path fill="#8b7352" d="M12 3h1v1h-1z"/><path fill="#9c5aa4" d="M13 3h1v1h-1z"/><path fill="#9c6a39" d="M14 3h1v1h-1z"/><path fill="#946a52" d="M15 3h1v1h-1z"/><path fill="#837b62" d="M0 4h1v1h-1z"/><path fill="#b46231" d="M1 4h1v1h-1z"/><path fill="#c55239" d="M2 4h1v1h-1z"/><path fill="#5a8b4a" d="M3 4h1v1h-1z"/><path fill="#947b5a" d="M4 4h1v1h-1z"/><path fill="#947b62" d="M5 4h1v1h-1z"/><path fill="#8b834a" d="M6 4h1v1h-1z"/><path fill="#ac734a" d="M7 4h1v1h-1z"/><path fill="#8b836a" d="M8 4h1v1h-1z"/><path fill="#5a83d5" d="M9 4h1v1h-1z"/><path fill="#bd6a73" d="M10 4h1v1h-1z"/><path fill="#ac6aac" d="M11 4h1v1h-1z"/><path fill="#9c7b62" d="M12 4h1v1h-1z"/><path fill="#de524a" d="M13 4h1v1h-1z"/><path fill="#948373" d="M14 4h1v1h-1z"/><path fill="#c56a41" d="M15 4h1v1h-1z"/><path fill="#ac6ac5" d="M0 5h1v1h-1z"/><path fill="#9c8b4a" d="M1 5h1v1h-1z"/><path fill="#bd7b4a" d="M2 5h1v1h-1z"/><path fill="#9c8b73" d="M3 5h1v1h-1z"/><path fill="#7b8bb4" d="M4 5h1v1h-1z"/><path fill="#ac8b62" d="M5 5h1v1h-1z"/><path fill="#a4947b" d="M6 5h1v1h-1z"/><path fill="#a47be6" d="M7 5h1v1h-1z"/><path fill="#c57b94" d="M8 5h1v1h-1z"/><path fill="#d57b41" d="M9 5h1v1h-1z"/><path fill="#ac944a" d="M10 5h1v1h-1z"/><path fill="#6a9ce6" d="M11 5h1v1h-1z"/><path fill="#c58b5a" d="M12 5h1v1h-1z"/><path fill="#b4946a" d="M13 5h1v1h-1z"/><path fill="#7bac62" d="M14 5h1v1h-1z"/><path fill="#cd7bc5" d="M15 5h1v1h-1z"/><path fill="#ee6a9c" d="M0 6h1v1h-1z"/><path fill="#a49c9c" d="M1 6h1v1h-1z"/><path fill="#949ccd" d="M2 6h1v1h-1z"/><path fill="#b49c83" d="M3 6h1v1h-1z"/><path fill="#c59c52" d="M4 6h1v1h-1zM3 9.5h1v1h-1z"/><path fill="#e683a4" d="M5 6h1v1h-1z"/><path fill="#c59c7b" d="M6 6h1v1h-1z"/><path fill="#d594a4" d="M7 6h1v1h-1z"/><path fill="#de945a" d="M8 6h1v1h-1z"/><path fill="#83acf6" d="M9 6h1v1h-1z"/><path fill="#5ab4ee" d="M10 6h1v1h-1z"/><path fill="#c5ac7b" d="M11 6h1v1h-1z"/><path fill="#b4ac94" d="M12 6h1v1h-1z"/><path fill="#c5ac52" d="M13 6h1v1h-1z"/><path fill="#c5a4b4" d="M14 6h1v1h-1z"/><path fill="#94b4de" d="M15 6h1v1h-1z"/><path fill="#d5ac83" d="M0 7h1v1h-1z"/><path fill="#ee94bd" d="M1 7h1v1h-1z"/><path fill="#cdb473" d="M2 7h1v1h-1z"/><path fill="#c5b49c" d="M3 7h1v1h-1z"/><path fill="#e6acb4" d="M4 7h1v1h-1z"/><path fill="#94bdff" d="M5 7h1v1h-1z"/><path fill="#e6b473" d="M6 7h1v1h-1z"/><path fill="#deb494" d="M7 7h1v1h-1z"/><path fill="#eebd41" d="M8 7h1v1h-1z"/><path fill="#f6acc5" d="M9 7h1v1h-1z"/><path fill="#c5c5bd" d="M10 7h1v1h-1z"/><path fill="#d5c5ac" d="M11 7h1v1h-1z"/><path fill="#c5cd73" d="M12 7h1v1h-1z"/><path fill="#dec58b" d="M13 7h1v1h-1z"/><path fill="#e6c5a4" d="M14 7h1v1h-1z"/><path fill="#ffc54a" d="M15 7h1v1h-1zM8 9.5h1v1h-1z"/><path fill="#acd5ff" d="M0 8h1v1h-1z"/><path fill="#d5cdc5" d="M1 8h1v1h-1zM8 12.5h1v1h-1z"/><path fill="#decdb4" d="M2 8h1v1h-1z"/><path fill="#f6bdde" d="M3 8h1v1h-1z"/><path fill="#e6dec5" d="M4 8h1v1h-1z"/><path fill="#ffde6a" d="M5 8h1v1h-1z"/><path fill="#f6deb4" d="M6 8h1v1h-1z"/><path fill="#eedec5" d="M7 8h1v1h-1z"/><path fill="#e6dee6" d="M8 8h1v1h-1z"/><path fill="#f6e694" d="M9 8h1v1h-1zM10 12.5h1v1h-1z"/><path fill="#f6dec5" d="M10 8h1v1h-1z"/><path fill="#ffe6bd" d="M11 8h1v1h-1z"/><path fill="#ffee7b" d="M13 8h1v1h-1zM14 9.5h1v1h-1z"/><path fill="#f6eef6" d="M14 8h1v1h-1zM13 12.5h1v1h-1z"/><path fill="#ffffff" d="M15 8h1v1h-1zM15 12.5h1v1h-1z"/><path fill="#b48339" d="M1 9.5h1v1h-1z"/><path fill="#cd9c41" d="M2 9.5h1v1h-1z"/><path fill="#d5a44a" d="M4 9.5h1v1h-1z"/><path fill="#deb45a" d="M5 9.5h1v1h-1z"/><path fill="#f6bd39" d="M6 9.5h1v1h-1z"/><path fill="#e6c562" d="M7 9.5h1v1h-1z"/><path fill="#ded583" d="M9 9.5h1v1h-1z"/><path fill="#ffcd5a" d="M10 9.5h1v1h-1z"/><path fill="#ffd562" d="M11 9.5h1v1h-1z"/><path fill="#f6de73" d="M12 9.5h1v1h-1z"/><path fill="#ffe66a" d="M13 9.5h1v1h-1z"/><path fill="#fff68b" d="M15 9.5h1v1h-1z"/><path fill="#526a62" d="M1 10.5h1v1h-1z"/><path fill="#5a628b" d="M3 10.5h1v1h-1z"/><path fill="#626aa4" d="M4 10.5h1v1h-1z"/><path fill="#4a6ac5" d="M5 10.5h1v1h-1z"/><path fill="#5a8b5a" d="M6 10.5h1v1h-1z"/><path fill="#527bd5" d="M7 10.5h1v1h-1z"/><path fill="#7383bd" d="M8 10.5h1v1h-1z"/><path fill="#7b94ac" d="M9 10.5h1v1h-1z"/><path fill="#6a94ee" d="M10 10.5h1v1h-1z"/><path fill="#7b9ccd" d="M11 10.5h1v1h-1z"/><path fill="#7ba4f6" d="M12 10.5h1v1h-1z"/><path fill="#8bacde" d="M13 10.5h1v1h-1z"/><path fill="#8bb4f6" d="M14 10.5h1v1h-1z"/><path fill="#a4cdff" d="M15 10.5h1v1h-1z"/><path fill="#7b3129" d="M1 11.5h1v1h-1z"/><path fill="#834131" d="M2 11.5h1v1h-1z"/><path fill="#9c3129" d="M3 11.5h1v1h-1z"/><path fill="#944a39" d="M4 11.5h1v1h-1z"/><path fill="#bd2020" d="M5 11.5h1v1h-1z"/><path fill="#a44a39" d="M6 11.5h1v1h-1z"/><path fill="#b43129" d="M7 11.5h1v1h-1z"/><path fill="#c53131" d="M8 11.5h1v1h-1z"/><path fill="#ac524a" d="M9 11.5h1v1h-1z"/><path fill="#bd4a41" d="M10 11.5h1v1h-1z"/><path fill="#d53939" d="M11 11.5h1v1h-1z"/><path fill="#c5524a" d="M12 11.5h1v1h-1z"/><path fill="#d54a4a" d="M13 11.5h1v1h-1z"/><path fill="#de4a4a" d="M14 11.5h1v1h-1z"/><path fill="#e65252" d="M15 11.5h1v1h-1z"/><path fill="#a4a473" d="M1 12.5h1v1h-1z"/><path fill="#b4b494" d="M2 12.5h1v1h-1z"/><path fill="#c5bdac" d="M3 12.5h1v1h-1z"/><path fill="#bdcd6a" d="M4 12.5h1v1h-1z"/><path fill="#cdc5b4" d="M5 12.5h1v1h-1z"/><path fill="#cdc5c5" d="M6 12.5h1v1h-1z"/><path fill="#e6cd83" d="M7 12.5h1v1h-1z"/><path fill="#deded5" d="M9 12.5h1v1h-1z"/><path fill="#eee6ee" d="M11 12.5h1v1h-1z"/><path fill="#f6e6cd" d="M12 12.5h1v1h-1z"/><path fill="#fff6ff" d="M14 12.5h1v1h-1z"/><path fill="#ac6a73" d="M1 13.5h1v1h-1z"/><path fill="#c57b8b" d="M2 13.5h1v1h-1z"/><path fill="#de7ba4" d="M3 13.5h1v1h-1z"/><path fill="#cd94a4" d="M4 13.5h1v1h-1z"/><path fill="#e68bac" d="M5 13.5h1v1h-1z"/><path fill="#d5a4b4" d="M6 13.5h1v1h-1z"/><path fill="#f69cbd" d="M7 13.5h1v1h-1z"/><path fill="#eeb439" d="M8 13.5h1v1h-1z"/><path fill="#eeacb4" d="M9 13.5h1v1h-1z"/><path fill="#eeacc5" d="M10 13.5h1v1h-1z"/><path fill="#ffaccd" d="M11 13.5h1v1h-1z"/><path fill="#ffb4d5" d="M12 13.5h1v1h-1z"/><path fill="#ffbdbd" d="M13 13.5h1v1h-1z"/><path fill="#ffc5de" d="M14 13.5h1v1h-1z"/><path fill="#ffd5ee" d="M15 13.5h1v1h-1z"/><path fill="#735a5a" d="M1 14.5h1v1h-1z"/><path fill="#944a94" d="M3 14.5h1v1h-1z"/><path fill="#62734a" d="M4 14.5h1v1h-1z"/><path fill="#9c629c" d="M5 14.5h1v1h-1z"/><path fill="#528b4a" d="M6 14.5h1v1h-1z"/><path fill="#a45aac" d="M7 14.5h1v1h-1z"/><path fill="#7b8b62" d="M8 14.5h1v1h-1z"/><path fill="#b46ab4" d="M9 14.5h1v1h-1z"/><path fill="#b47bac" d="M10 14.5h1v1h-1z"/><path fill="#6aa452" d="M11 14.5h1v1h-1z"/><path fill="#c57bc5" d="M12 14.5h1v1h-1z"/><path fill="#ac949c" d="M13 14.5h1v1h-1z"/><path fill="#83b46a" d="M14 14.5h1v1h-1z"/><path fill="#d594d5" d="M15 14.5h1v1h-1z"/><path fill="#f66a9c" d="M1 15.5h1v1h-1z"/><path fill="#52b4ee" d="M2 15.5h1v1h-1z"/><path fill="#ffc539" d="M3 15.5h1v1h-1z"/><path fill="#a47bee" d="M4 15.5h1v1h-1z"/><path fill="#627383" d="M5 15.5h1v1h-1z"/><path fill="#6a839c" d="M6 15.5h1v1h-1z"/><path fill="#7b8ba4" d="M7 15.5h1v1h-1z"/><path fill="#8ba4b4" d="M8 15.5h1v1h-1z"/><path fill="#9cb4cd" d="M9 15.5h1v1h-1z"/><path fill="#acbdd5" d="M10 15.5h1v1h-1z"/><path fill="#b4cdde" d="M11 15.5h1v1h-1z"/><path fill="#c5d5de" d="M12 15.5h1v1h-1z"/><path fill="#d5dee6" d="M13 15.5h1v1h-1z"/><path fill="#dee6ee" d="M14 15.5h1v1h-1z"/><path fill="#eef6f6" d="M15 15.5h1v1h-1z"/></svg><h3>秋</h3></li>
+      <li><svg class="dots-art" viewBox="0 0 16 16.5" role="img" aria-label="冬のパレット。背景画の9.0行と、その下にスプライト用の7行。"><path fill="#291818" d="M1 0h1v1h-1z"/><path fill="#736252" d="M2 0h1v1h-1z"/><path fill="#eeeed5" d="M3 0h1v1h-1z"/><path fill="#c5c5b4" d="M4 0h1v1h-1z"/><path fill="#292018" d="M5 0h1v1h-1z"/><path fill="#393939" d="M6 0h1v1h-1z"/><path fill="#7b7b73" d="M7 0h1v1h-1z"/><path fill="#524131" d="M8 0h1v1h-1z"/><path fill="#414a4a" d="M9 0h1v1h-1z"/><path fill="#315241" d="M10 0h1v1h-1z"/><path fill="#524a4a" d="M11 0h1v1h-1z"/><path fill="#4a525a" d="M12 0h1v1h-1z"/><path fill="#9c1820" d="M13 0h1v1h-1z"/><path fill="#31528b" d="M14 0h1v1h-1z"/><path fill="#525a62" d="M15 0h1v1h-1z"/><path fill="#735241" d="M0 1h1v1h-1z"/><path fill="#625a4a" d="M1 1h1v1h-1z"/><path fill="#52626a" d="M2 1h1v1h-1z"/><path fill="#416a52" d="M3 1h1v1h-1zM4 10.5h1v1h-1z"/><path fill="#b41839" d="M4 1h1v1h-1z"/><path fill="#6a41b4" d="M5 1h1v1h-1z"/><path fill="#7b5a52" d="M6 1h1v1h-1z"/><path fill="#5a6273" d="M7 1h1v1h-1z"/><path fill="#62626a" d="M8 1h1v1h-1z"/><path fill="#5a6a7b" d="M9 1h1v1h-1z"/><path fill="#736a5a" d="M10 1h1v1h-1z"/><path fill="#626a73" d="M11 1h1v1h-1z"/><path fill="#396ab4" d="M12 1h1v1h-1z"/><path fill="#ac414a" d="M13 1h1v1h-1z"/><path fill="#627383" d="M14 1h1v1h-1zM2 2h1v1h-1z"/><path fill="#6a6a73" d="M15 1h1v1h-1z"/><path fill="#c5314a" d="M0 2h1v1h-1z"/><path fill="#8b52ac" d="M1 2h1v1h-1z"/><path fill="#6a737b" d="M3 2h1v1h-1z"/><path fill="#6a7383" d="M4 2h1v1h-1z"/><path fill="#94626a" d="M5 2h1v1h-1zM4 11.5h1v1h-1z"/><path fill="#6a7b8b" d="M6 2h1v1h-1zM13 2h1v1h-1z"/><path fill="#b4525a" d="M7 2h1v1h-1zM5 11.5h1v1h-1z"/><path fill="#4a3931" d="M8 2h1v1h-1z"/><path fill="#62836a" d="M9 2h1v1h-1z"/><path fill="#527bbd" d="M10 2h1v1h-1z"/><path fill="#737b83" d="M11 2h1v1h-1z"/><path fill="#cd415a" d="M12 2h1v1h-1z"/><path fill="#6a8394" d="M14 2h1v1h-1z"/><path fill="#a462b4" d="M15 2h1v1h-1z"/><path fill="#738394" d="M0 3h1v1h-1z"/><path fill="#947b62" d="M1 3h1v1h-1z"/><path fill="#7b838b" d="M2 3h1v1h-1z"/><path fill="#7b8394" d="M3 3h1v1h-1z"/><path fill="#738b9c" d="M4 3h1v1h-1z"/><path fill="#c5626a" d="M5 3h1v1h-1z"/><path fill="#7b8b94" d="M6 3h1v1h-1z"/><path fill="#de4a6a" d="M7 3h1v1h-1z"/><path fill="#838b94" d="M8 3h1v1h-1zM3 14.5h1v1h-1z"/><path fill="#7b9483" d="M9 3h1v1h-1z"/><path fill="#7b8ba4" d="M10 3h1v1h-1z"/><path fill="#628bde" d="M11 3h1v1h-1z"/><path fill="#ac73bd" d="M12 3h1v1h-1zM4 14.5h1v1h-1z"/><path fill="#94948b" d="M13 3h1v1h-1z"/><path fill="#8b949c" d="M14 3h1v1h-1zM5 4h1v1h-1z"/><path fill="#9c83ac" d="M15 3h1v1h-1z"/><path fill="#ac73d5" d="M0 4h1v1h-1z"/><path fill="#9c9462" d="M1 4h1v1h-1zM2 9.5h1v1h-1z"/><path fill="#d57331" d="M2 4h1v1h-1z"/><path fill="#b48394" d="M3 4h1v1h-1zM1 13.5h1v1h-1z"/><path fill="#8394ac" d="M4 4h1v1h-1z"/><path fill="#ee5a7b" d="M6 4h1v1h-1z"/><path fill="#de6a7b" d="M7 4h1v1h-1z"/><path fill="#a47be6" d="M8 4h1v1h-1z"/><path fill="#94949c" d="M9 4h1v1h-1z"/><path fill="#8b9cac" d="M10 4h1v1h-1z"/><path fill="#949ca4" d="M11 4h1v1h-1zM12 4h1v1h-1z"/><path fill="#bd83cd" d="M13 4h1v1h-1zM8 14.5h1v1h-1z"/><path fill="#a494c5" d="M14 4h1v1h-1z"/><path fill="#8ba4b4" d="M15 4h1v1h-1z"/><path fill="#6aa4e6" d="M0 5h1v1h-1z"/><path fill="#9ca4a4" d="M1 5h1v1h-1z"/><path fill="#8ba49c" d="M2 5h1v1h-1z"/><path fill="#c59494" d="M3 5h1v1h-1z"/><path fill="#f66a9c" d="M4 5h1v1h-1zM1 15.5h1v1h-1z"/><path fill="#9ca4ac" d="M5 5h1v1h-1z"/><path fill="#b49c83" d="M6 5h1v1h-1zM1 12.5h1v1h-1z"/><path fill="#94a4bd" d="M7 5h1v1h-1z"/><path fill="#a4a4ac" d="M8 5h1v1h-1z"/><path fill="#9cacbd" d="M9 5h1v1h-1z"/><path fill="#e68b9c" d="M10 5h1v1h-1zM3 13.5h1v1h-1z"/><path fill="#62b4ee" d="M11 5h1v1h-1z"/><path fill="#b4ac6a" d="M12 5h1v1h-1z"/><path fill="#cd94de" d="M13 5h1v1h-1zM10 14.5h1v1h-1z"/><path fill="#bdac94" d="M14 5h1v1h-1z"/><path fill="#a4acb4" d="M15 5h1v1h-1z"/><path fill="#9cb4c5" d="M0 6h1v1h-1zM8 15.5h1v1h-1z"/><path fill="#b4a4d5" d="M1 6h1v1h-1z"/><path fill="#de9cac" d="M2 6h1v1h-1z"/><path fill="#a4b4c5" d="M3 6h1v1h-1z"/><path fill="#9cb4cd" d="M4 6h1v1h-1z"/><path fill="#9cbdac" d="M5 6h1v1h-1z"/><path fill="#c5b49c" d="M6 6h1v1h-1z"/><path fill="#cdb473" d="M7 6h1v1h-1z"/><path fill="#b4b4c5" d="M8 6h1v1h-1z"/><path fill="#deac9c" d="M9 6h1v1h-1z"/><path fill="#a4bdcd" d="M10 6h1v1h-1z"/><path fill="#c5bd8b" d="M11 6h1v1h-1z"/><path fill="#dea4e6" d="M12 6h1v1h-1z"/><path fill="#e6b439" d="M13 6h1v1h-1z"/><path fill="#cdbda4" d="M14 6h1v1h-1zM5 12.5h1v1h-1z"/><path fill="#eeacbd" d="M15 6h1v1h-1z"/><path fill="#b4c5d5" d="M0 7h1v1h-1zM5 7h1v1h-1z"/><path fill="#accdbd" d="M1 7h1v1h-1z"/><path fill="#9cc5f6" d="M2 7h1v1h-1z"/><path fill="#bdc5c5" d="M3 7h1v1h-1z"/><path fill="#d5c5ac" d="M4 7h1v1h-1z"/><path fill="#debdee" d="M6 7h1v1h-1z"/><path fill="#bdcdde" d="M7 7h1v1h-1z"/><path fill="#f6c539" d="M8 7h1v1h-1z"/><path fill="#f6bdcd" d="M9 7h1v1h-1z"/><path fill="#bdd5c5" d="M10 7h1v1h-1z"/><path fill="#c5d5de" d="M11 7h1v1h-1zM11 15.5h1v1h-1z"/><path fill="#decdb4" d="M12 7h1v1h-1z"/><path fill="#ded58b" d="M13 7h1v1h-1z"/><path fill="#f6cd4a" d="M14 7h1v1h-1z"/><path fill="#d5d5d5" d="M15 7h1v1h-1z"/><path fill="#cdd5e6" d="M0 8h1v1h-1z"/><path fill="#cddee6" d="M1 8h1v1h-1z"/><path fill="#d5dee6" d="M2 8h1v1h-1z"/><path fill="#ffcdde" d="M3 8h1v1h-1z"/><path fill="#f6de62" d="M4 8h1v1h-1z"/><path fill="#e6ded5" d="M5 8h1v1h-1z"/><path fill="#dee6de" d="M6 8h1v1h-1z"/><path fill="#dee6ee" d="M7 8h1v1h-1zM8 8h1v1h-1zM13 15.5h1v1h-1z"/><path fill="#f6eebd" d="M9 8h1v1h-1z"/><path fill="#eeeede" d="M10 8h1v1h-1z"/><path fill="#ffee73" d="M11 8h1v1h-1z"/><path fill="#e6eeee" d="M12 8h1v1h-1z"/><path fill="#eeeef6" d="M13 8h1v1h-1z"/><path fill="#ffff94" d="M14 8h1v1h-1z"/><path fill="#fffff6" d="M15 8h1v1h-1z"/><path fill="#6a8b6a" d="M1 9.5h1v1h-1z"/><path fill="#ac9c5a" d="M3 9.5h1v1h-1z"/><path fill="#cdac39" d="M4 9.5h1v1h-1z"/><path fill="#b4b47b" d="M5 9.5h1v1h-1z"/><path fill="#cdbd6a" d="M6 9.5h1v1h-1z"/><path fill="#e6bd20" d="M7 9.5h1v1h-1z"/><path fill="#d5cd8b" d="M8 9.5h1v1h-1z"/><path fill="#f6d541" d="M9 9.5h1v1h-1z"/><path fill="#e6de8b" d="M10 9.5h1v1h-1z"/><path fill="#f6e662" d="M11 9.5h1v1h-1z"/><path fill="#eeee94" d="M12 9.5h1v1h-1z"/><path fill="#fff673" d="M13 9.5h1v1h-1z"/><path fill="#ffff8b" d="M14 9.5h1v1h-1z"/><path fill="#ffff9c" d="M15 9.5h1v1h-1z"/><path fill="#39524a" d="M1 10.5h1v1h-1z"/><path fill="#295294" d="M2 10.5h1v1h-1z"/><path fill="#395a7b" d="M3 10.5h1v1h-1z"/><path fill="#5a736a" d="M5 10.5h1v1h-1z"/><path fill="#5a7394" d="M6 10.5h1v1h-1z"/><path fill="#4173bd" d="M7 10.5h1v1h-1z"/><path fill="#628373" d="M8 10.5h1v1h-1z"/><path fill="#6283bd" d="M9 10.5h1v1h-1z"/><path fill="#5a8bde" d="M10 10.5h1v1h-1z"/><path fill="#6a9cde" d="M11 10.5h1v1h-1z"/><path fill="#73a4ee" d="M12 10.5h1v1h-1z"/><path fill="#8bbdf6" d="M13 10.5h1v1h-1z"/><path fill="#a4cdf6" d="M14 10.5h1v1h-1z"/><path fill="#d5e6ff" d="M15 10.5h1v1h-1z"/><path fill="#ac1839" d="M1 11.5h1v1h-1z"/><path fill="#bd294a" d="M2 11.5h1v1h-1z"/><path fill="#c53152" d="M3 11.5h1v1h-1z"/><path fill="#c53952" d="M6 11.5h1v1h-1z"/><path fill="#cd4162" d="M7 11.5h1v1h-1z"/><path fill="#c56241" d="M8 11.5h1v1h-1z"/><path fill="#de526a" d="M9 11.5h1v1h-1z"/><path fill="#d56a73" d="M10 11.5h1v1h-1z"/><path fill="#ee6273" d="M11 11.5h1v1h-1z"/><path fill="#f6738b" d="M12 11.5h1v1h-1z"/><path fill="#f6a47b" d="M13 11.5h1v1h-1z"/><path fill="#f6c55a" d="M14 11.5h1v1h-1z"/><path fill="#f6d56a" d="M15 11.5h1v1h-1z"/><path fill="#bda48b" d="M2 12.5h1v1h-1z"/><path fill="#cda462" d="M3 12.5h1v1h-1z"/><path fill="#e6b429" d="M4 12.5h1v1h-1z"/><path fill="#cdcdc5" d="M6 12.5h1v1h-1z"/><path fill="#f6c541" d="M7 12.5h1v1h-1z"/><path fill="#deded5" d="M8 12.5h1v1h-1z"/><path fill="#f6deb4" d="M9 12.5h1v1h-1z"/><path fill="#ffe65a" d="M10 12.5h1v1h-1z"/><path fill="#e6e6de" d="M11 12.5h1v1h-1z"/><path fill="#f6e694" d="M12 12.5h1v1h-1z"/><path fill="#eeeee6" d="M13 12.5h1v1h-1z"/><path fill="#f6f6ee" d="M14 12.5h1v1h-1z"/><path fill="#ffffff" d="M15 12.5h1v1h-1z"/><path fill="#cd94a4" d="M2 13.5h1v1h-1z"/><path fill="#de94ac" d="M4 13.5h1v1h-1z"/><path fill="#cdacb4" d="M5 13.5h1v1h-1z"/><path fill="#e6a4b4" d="M6 13.5h1v1h-1z"/><path fill="#f6a4b4" d="M7 13.5h1v1h-1z"/><path fill="#e6acb4" d="M8 13.5h1v1h-1z"/><path fill="#eeb4c5" d="M9 13.5h1v1h-1z"/><path fill="#eebdb4" d="M10 13.5h1v1h-1z"/><path fill="#ffb4c5" d="M11 13.5h1v1h-1z"/><path fill="#eecdd5" d="M12 13.5h1v1h-1z"/><path fill="#ffc5d5" d="M13 13.5h1v1h-1z"/><path fill="#ffcde6" d="M14 13.5h1v1h-1z"/><path fill="#ffdeee" d="M15 13.5h1v1h-1z"/><path fill="#9c62b4" d="M1 14.5h1v1h-1z"/><path fill="#7b7b94" d="M2 14.5h1v1h-1z"/><path fill="#83949c" d="M5 14.5h1v1h-1z"/><path fill="#a48bac" d="M6 14.5h1v1h-1z"/><path fill="#839c94" d="M7 14.5h1v1h-1z"/><path fill="#94aca4" d="M9 14.5h1v1h-1z"/><path fill="#a4bdb4" d="M11 14.5h1v1h-1z"/><path fill="#d5a4e6" d="M12 14.5h1v1h-1z"/><path fill="#b4c5bd" d="M13 14.5h1v1h-1z"/><path fill="#d5b4de" d="M14 14.5h1v1h-1z"/><path fill="#bdd5cd" d="M15 14.5h1v1h-1z"/><path fill="#52b4ee" d="M2 15.5h1v1h-1z"/><path fill="#ffc539" d="M3 15.5h1v1h-1z"/><path fill="#a47bee" d="M4 15.5h1v1h-1z"/><path fill="#627b94" d="M5 15.5h1v1h-1z"/><path fill="#7b94a4" d="M6 15.5h1v1h-1z"/><path fill="#839cb4" d="M7 15.5h1v1h-1z"/><path fill="#a4bdd5" d="M9 15.5h1v1h-1z"/><path fill="#b4cdde" d="M10 15.5h1v1h-1z"/><path fill="#cddeee" d="M12 15.5h1v1h-1z"/><path fill="#deeef6" d="M14 15.5h1v1h-1z"/><path fill="#eef6f6" d="M15 15.5h1v1h-1z"/></svg><h3>冬</h3></li>
+    </ol>
+    <div class="columns">
+      <p>256色は、背景画とスプライトで分け合います。上の144色は背景画のもの。その下の16色ずつの7行は、動くもののための色です。季節の花6種に1行ずつ、残る1行は霜と珍しい花に使います。穴のように見えるのは、透明の番号です。</p>
+      <p>背景画の色は、似た色のドットをまとめて選びます。そのままでは、広い空が小さな花に勝ってしまいます。そこで、花の1ドットを16ドット分として数えるようにしました。それまでは、連翹の黄色がくすんで見えていました。</p>
+      <p>パレットがあれば、フェードも手軽です。季節の終わりには、その季節の色から無地の紙の色まで、8つのパレットを順に切り替えます。ドットは1つも描き直しません。</p>
+    </div>
+  </section>
+
+  <section class="plate flip" id="sprite" aria-labelledby="sprite-h">
+    <div class="text">
+      <p class="no">図 II</p>
+      <h2 id="sprite-h">花ひとつ、128バイト</h2>
+      <p>スプライトは、映像チップが画面に重ねて表示する小さな絵です。落ちてくる2輪の花も、舞う花びらもスプライト。Z80は位置を伝えるだけで、後ろの絵を描き直す必要はありません。</p>
+      <p>MSX2のスプライトは1ラインにつき1色で、1ラインに並ぶのは8枚まで。花ひとつを数色で描くにも、2、3枚を重ねる必要がありました。V9968の新しいモードでは、ドットごとに15色から選べて、1ラインに16枚まで並びます。</p>
+      <p>これはカートリッジに入っているままの桜です。大きさは16×16ドットで、1バイトに2ドット入ります。1からFまでの数字が色で、0は透明です。パレットのどの行を使うかはスプライトが指定し、ここでは13行目。つまり、1は209番の色、Fは223番の色になります。</p>
+      <p>同じチップが、スプライトを大きくしたり、薄くしたりもできます。そろった花が咲くとき、1輪ずつふくらんで消えていきますが、Z80はドットに触れません。</p>
+    </div>
+    <figure>
+      <svg class="dots-art flower-dots" viewBox="-0.1 -0.1 16.2 16.2" role="img" aria-label="MSX版の桜。16×16ドットで、1つのラインに印が付いている。"><path fill="#c56a83" d="M8 7h1v1h-1zM7 8h1v1h-1zM3 13h1v1h-1zM12 13h1v1h-1z"/><path fill="#bd8394" d="M14 6h1v1h-1zM14 8h1v1h-1zM12 9h1v1h-1zM13 12h1v1h-1z"/><path fill="#de7b9c" d="M7 7h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM7 9h1v1h-1z"/><path fill="#c594a4" d="M10 1h1v1h-1zM1 8h1v1h-1zM3 9h1v1h-1zM2 11h1v1h-1zM13 11h1v1h-1zM4 13h1v1h-1zM7 13h2v1h-2zM11 13h1v1h-1zM9 14h1v1h-1z"/><path fill="#de8b9c" d="M8 6h1v1h-1zM9 7h1v1h-1zM9 8h1v1h-1zM8 9h1v1h-1zM7 10h2v1h-2z"/><path fill="#e69cb4" d="M10 4h1v1h-1zM9 5h1v1h-1zM9 6h1v1h-1zM10 7h2v1h-2zM5 8h2v1h-2zM11 8h1v1h-1zM10 9h2v1h-2zM6 10h1v1h-1zM6 11h1v1h-1zM8 11h2v1h-2z"/><path fill="#deacbd" d="M10 3h1v1h-1zM9 10h1v1h-1zM7 11h1v1h-1zM8 12h1v1h-1zM5 14h2v1h-2zM10 14h1v1h-1z"/><path fill="#f6accd" d="M5 4h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM6 7h1v1h-1zM4 8h1v1h-1zM4 9h2v1h-2z"/><path fill="#eebdc5" d="M5 3h1v1h-1zM7 6h1v1h-1zM10 6h3v1h-3zM12 7h1v1h-1zM14 7h1v1h-1zM12 8h1v1h-1zM6 9h1v1h-1zM9 9h1v1h-1zM11 10h2v1h-2zM7 12h1v1h-1zM9 12h1v1h-1z"/><path fill="#e6c5d5" d="M7 1h2v1h-2zM5 2h1v1h-1zM10 2h1v1h-1zM13 4h1v1h-1zM13 5h1v1h-1zM13 6h1v1h-1zM13 8h1v1h-1zM10 10h1v1h-1zM10 11h2v1h-2zM6 12h1v1h-1zM10 12h1v1h-1z"/><path fill="#ffc5d5" d="M6 4h1v1h-1zM8 4h2v1h-2zM11 4h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1zM5 6h2v1h-2zM5 7h1v1h-1zM5 10h1v1h-1zM5 11h1v1h-1z"/><path fill="#f6cdde" d="M8 5h1v1h-1zM11 5h1v1h-1zM1 7h1v1h-1zM13 7h1v1h-1zM3 10h1v1h-1zM5 12h1v1h-1zM11 12h2v1h-2zM9 13h2v1h-2z"/><path fill="#ffd5e6" d="M8 3h1v1h-1zM2 4h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM12 4h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM12 5h1v1h-1zM4 6h1v1h-1zM4 7h1v1h-1zM3 8h1v1h-1zM4 10h1v1h-1zM4 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM5 13h1v1h-1z"/><path fill="#f6e6ee" d="M6 1h1v1h-1zM9 1h1v1h-1zM6 3h2v1h-2zM9 3h1v1h-1zM2 6h1v1h-1zM3 7h1v1h-1zM2 8h1v1h-1zM3 12h1v1h-1zM6 13h1v1h-1z"/><path fill="#fff6ff" d="M6 2h4v1h-4zM3 4h1v1h-1zM3 5h1v1h-1zM3 6h1v1h-1zM2 7h1v1h-1zM3 11h1v1h-1z"/><rect class="line" x="0" y="7" width="16" height="1"/></svg>
+      <div>
+        <ol class="bytes" aria-label="印を付けたラインの8バイト">
+          <li><span aria-hidden="true"><i style="background: transparent"></i><i style="background: #f6cdde"></i></span><code>0C</code></li>
+          <li><span aria-hidden="true"><i style="background: #fff6ff"></i><i style="background: #f6e6ee"></i></span><code>FE</code></li>
+          <li><span aria-hidden="true"><i style="background: #ffd5e6"></i><i style="background: #ffc5d5"></i></span><code>DB</code></li>
+          <li><span aria-hidden="true"><i style="background: #f6accd"></i><i style="background: #de7b9c"></i></span><code>83</code></li>
+          <li><span aria-hidden="true"><i style="background: #c56a83"></i><i style="background: #de8b9c"></i></span><code>15</code></li>
+          <li><span aria-hidden="true"><i style="background: #e69cb4"></i><i style="background: #e69cb4"></i></span><code>66</code></li>
+          <li><span aria-hidden="true"><i style="background: #eebdc5"></i><i style="background: #f6cdde"></i></span><code>9C</code></li>
+          <li><span aria-hidden="true"><i style="background: #eebdc5"></i><i style="background: transparent"></i></span><code>90</code></li>
+        </ol>
+        <p class="cap">印を付けたラインを、カートリッジの8バイトで表したもの。1桁が1ドットです。</p>
+      </div>
+      <div>
+        <div class="bank" aria-hidden="true"><i style="background: #c56a83"></i><i style="background: #bd8394"></i><i style="background: #de7b9c"></i><i style="background: #c594a4"></i><i style="background: #de8b9c"></i><i style="background: #e69cb4"></i><i style="background: #deacbd"></i><i style="background: #f6accd"></i><i style="background: #eebdc5"></i><i style="background: #e6c5d5"></i><i style="background: #ffc5d5"></i><i style="background: #f6cdde"></i><i style="background: #ffd5e6"></i><i style="background: #f6e6ee"></i><i style="background: #fff6ff"></i></div>
+        <p class="cap">使っている15色。1からFまで、暗い順です。</p>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wide" id="cartridge" aria-labelledby="cartridge-h">
+    <p class="no">図 III</p>
+    <h2 id="cartridge-h">1メガバイトの中身</h2>
+    <p class="lead">Z80が一度に見渡せるのは64KB。カートリッジには1,024KBあります。そこで16KBずつ64のバンクに分け、必要なバンクを呼び出します。この図では、縦1列が1バンク、1マスが1KBです。</p>
+    <figure class="map">
+      <svg viewBox="0 0 64 16" role="img" aria-label="カートリッジの地図。色ごとの大きさは下の一覧にある。"><path class="air" d="M27 0h1v16h-1zM28 0h1v16h-1zM29 0h1v16h-1zM30 0h1v16h-1zM31 0h1v16h-1zM32 0h1v16h-1zM33 0h1v16h-1zM34 0h1v16h-1z"/><path class="flowers" d="M5 5h1v11h-1zM9 5h1v11h-1zM13 5h1v11h-1zM17 5h1v11h-1zM23 0h1v16h-1zM24 0h1v16h-1zM25 0h1v16h-1zM26 0h1v16h-1z"/><path class="paintings" d="M2 0h1v16h-1zM3 0h1v16h-1zM4 0h1v16h-1zM5 0h1v5h-1zM6 0h1v16h-1zM7 0h1v16h-1zM8 0h1v16h-1zM9 0h1v5h-1zM10 0h1v16h-1zM11 0h1v16h-1zM12 0h1v16h-1zM13 0h1v5h-1zM14 0h1v16h-1zM15 0h1v16h-1zM16 0h1v16h-1zM17 0h1v5h-1zM35 0h1v16h-1zM36 0h1v16h-1zM37 0h1v16h-1zM38 0h1v5h-1z"/><path class="program" d="M0 0h1v16h-1zM1 0h1v16h-1zM54 0h1v16h-1zM55 0h1v16h-1z"/><path class="small" d="M18 0h1v16h-1zM19 0h1v16h-1zM20 0h1v16h-1zM21 0h1v16h-1zM22 0h1v1h-1zM38 5h1v11h-1zM39 0h1v10h-1z"/><path class="system" d="M56 0h1v16h-1zM57 0h1v16h-1zM58 0h1v16h-1zM59 0h1v16h-1zM60 0h1v16h-1zM61 0h1v16h-1zM62 0h1v16h-1zM63 0h1v16h-1z"/></svg>
+      <dl>
+        <div class="paintings"><dt>背景画。四季とオープニング</dt><dd>265 KB</dd></div>
+        <div class="flowers"><dt>花。積もった姿とスプライト</dt><dd>108 KB</dd></div>
+        <div class="air"><dt>空を舞うものの軌道。花びら、光の粒、葉、雪</dt><dd>128 KB</dd></div>
+        <div class="small"><dt>パレット、背景画の光、音、文字</dt><dd>86 KB</dd></div>
+        <div class="program"><dt>プログラム</dt><dd>64 KB</dd></div>
+        <div class="system"><dt>スコアと設定のための場所</dt><dd>128 KB</dd></div>
+        <div class="free"><dt>空き</dt><dd>245 KB</dd></div>
+      </dl>
+    </figure>
+    <div class="columns">
+      <p>ここには圧縮されたデータがありません。Amiga版は1枚目のディスクがいっぱいで、背景画を圧縮しています。カートリッジには余裕があり、3.58MHzのZ80には、展開よりも大事な仕事があります。ただコピーするだけです。</p>
+      <p>余裕は時間の節約にもなります。空を舞う花びら、光の粒、紅葉、雪は、あらかじめ計算した軌道をたどります。その量は128KB。Z80は、それぞれの位置を読むだけです。</p>
+      <p>最後の128KBは空けてあります。ASCII16-Xマッパーのカートリッジなら、ゲームがスコアと設定をここに256バイトずつ書き込みます。</p>
+    </div>
+  </section>
+
+
+  <section id="seasons">
+    <h2>庭の一年</h2>
+    <p class="lead">MSXの画面で見る四季です。V9968をエミュレートするopenMSXで撮影しました。開発と動作確認にも、このopenMSXを使っています。季節ごとに背景画と6種の花があり、花は全部で24種です。</p>
+    <div class="shots machine" style="--ratio: 512 / 424">
+        <figure><img src="/img/msx-spring.webp?v=c6402b961d9a" width="512" height="424" alt="MSX版HiraHiraの春の画面。季節の背景画の前に花の盤面がある。" loading="lazy"><figcaption><strong>春</strong>連翹、ネモフィラ、牡丹、馬酔木、桜、藤</figcaption></figure>
+        <figure><img src="/img/msx-summer.webp?v=51c329f1be12" width="512" height="424" alt="MSX版HiraHiraの夏の画面。季節の背景画の前に花の盤面がある。" loading="lazy"><figcaption><strong>夏</strong>向日葵、紫陽花、百日紅、梔子、蓮、花菖蒲</figcaption></figure>
+        <figure><img src="/img/msx-autumn.webp?v=d2fb8e073ba9" width="512" height="424" alt="MSX版HiraHiraの秋の画面。季節の背景画の前に花の盤面がある。" loading="lazy"><figcaption><strong>秋</strong>菊、竜胆、彼岸花、秋明菊、コスモス、萩</figcaption></figure>
+        <figure><img src="/img/msx-winter.webp?v=a89d1972b7ae" width="512" height="424" alt="MSX版HiraHiraの冬の画面。季節の背景画の前に花の盤面がある。" loading="lazy"><figcaption><strong>冬</strong>福寿草、竜の玉、寒椿、水仙、梅、葉牡丹</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="requirements" class="stack">
+    <div class="head">
+      <h2>必要なもの</h2>
+    </div>
+    <div class="body">
+      <table aria-label="必要な環境">
+        <tbody>
+            <tr><th scope="row">本体</th><td>V9968を備えたMSX2+。V9968は、HRA!さんによるV9958の上位互換チップです。本体に内蔵されていても、2つ目の映像チップとしてカートリッジで追加しても動きます。それ以外のMSXでは、メッセージを表示して止まります。</td></tr>
+            <tr><th scope="row">カートリッジ</th><td>1MBのASCII16メガROMに対応したフラッシュカートリッジ、またはエミュレーター。</td></tr>
+            <tr><th scope="row">音源</th><td>FM音源の音楽にはMSX-MUSIC（OPLL）。ほとんどのMSX2+が備えています。PSGだけでも遊べます。</td></tr>
+            <tr><th scope="row">操作</th><td>キーボード、またはポート1につないだ2ボタンのジョイスティック。ジョイスティックだけでも遊べます。2つのボタンを同時に押すと一時停止と再開、一時停止中にボタン2を押し続けるとゲームをやめます。</td></tr>
+            <tr><th scope="row">保存</th><td>設定とベストスコアは、ゲームから書き込めるフラッシュを持つASCII16-Xマッパーのカートリッジ、それに対応したエミュレーター、そしてこのサイトのブラウザ版で保存されます。ほかのカートリッジでは、電源を切ると消えます。どちらなのかは、スコア画面に表示されます。</td></tr>
+          </tbody>
+      </table>
+    </div>
+    <div class="tables">
+    <details>
+      <summary>キーボードとジョイスティックの操作一覧 <small>ゲーム、メニュー、設定のすべての操作</small></summary>
+      <table aria-label="キーボードとジョイスティックの操作一覧">
+        <thead><tr><th scope="col">操作</th><th scope="col">キー</th><th scope="col">ジョイスティック</th></tr></thead>
+        <tbody>
+            <tr><th scope="row">左右に動かす</th><td><kbd>←</kbd> <kbd>→</kbd> ／ <kbd>A</kbd> <kbd>D</kbd></td><td>左 / 右</td></tr>
+            <tr><th scope="row">右回りに回す</th><td><kbd>↑</kbd> ／ <kbd>X</kbd> ／ <kbd>Space</kbd></td><td>ボタン1</td></tr>
+            <tr><th scope="row">左回りに回す</th><td><kbd>Z</kbd></td><td>ボタン2</td></tr>
+            <tr><th scope="row">早く落とす</th><td><kbd>↓</kbd> ／ <kbd>S</kbd></td><td>下</td></tr>
+            <tr><th scope="row">一時停止と再開</th><td><kbd>P</kbd></td><td>2つのボタンを同時に</td></tr>
+            <tr><th scope="row">ゲームをやめる（確認あり。YかQでやめる、NかEscで続ける）</th><td><kbd>Esc</kbd> ／ <kbd>Q</kbd></td><td></td></tr>
+            <tr><th scope="row">音のオン・オフ</th><td><kbd>M</kbd></td><td></td></tr>
+            <tr><th scope="row">メニューで項目を選ぶ</th><td><kbd>↑</kbd> <kbd>↓</kbd> ／ <kbd>W</kbd> <kbd>S</kbd></td><td>上 / 下</td></tr>
+            <tr><th scope="row">メニューで決定する（Play、Today、Settings、Scores）</th><td><kbd>Enter</kbd> ／ <kbd>Space</kbd></td><td>ボタン1</td></tr>
+            <tr><th scope="row">設定と日付で値を変える</th><td><kbd>←</kbd> <kbd>→</kbd> ／ <kbd>A</kbd> <kbd>D</kbd></td><td>左 / 右</td></tr>
+            <tr><th scope="row">メニューに戻る</th><td><kbd>Esc</kbd></td><td>ボタン2</td></tr>
+
+
+        </tbody>
+      </table>
+    </details>
+    </div>
+  </section>
+
+  <section id="download" class="stack">
+    <div class="head">
+      <h2>ダウンロード</h2>
+      <p class="lead">カートリッジのROMイメージ1本です。このページを公開するのと同じ自動処理で、ゲームのソースから作られます。</p>
+    </div>
+    <div class="files">
+        <article>
+          <h3>カートリッジ</h3>
+          <p>ゲームのすべて。四季と、その音楽と効果音。</p>
+          <dl>
+            <div><dt>ファイル</dt><dd><code>hirahira.rom</code></dd></div>
+            <div><dt>マッパー</dt><dd>ASCII16</dd></div>
+            <div><dt>サイズ</dt><dd>1 048 576 バイト（1&nbsp;MiB）</dd></div>
+            <div><dt>SHA-256</dt><dd><a href="/rom/SHA256SUMS">SHA256SUMS</a>に記載</dd></div>
+          </dl>
+          <p><a class="button" href="/rom/hirahira.rom" download>hirahira.romをダウンロード</a></p>
+        </article>
+    </div>
+    <p class="note">正しくダウンロードできたかは、上のSHA-256と比べて確かめられます。macOSでは<code>shasum -a 256 hirahira.rom</code>、Linuxでは<code>sha256sum hirahira.rom</code>、WindowsのPowerShellでは<code>Get-FileHash hirahira.rom</code>です。同じ値は<a href="/rom/SHA256SUMS">SHA256SUMS</a>にもあります。</p>
+  </section>
+
+  <section id="run" class="stack">
+    <div class="head">
+      <h2>動かし方</h2>
+      <p class="lead">V9968は新しく、まだ珍しいチップです。今いちばん確実なのは、V9968に対応したエミュレーターです。<a href="/ja/play">このサイトでも1つ動いています</a>。手元のパソコンやMSXで動かすには、次のようにします。</p>
+    </div>
+
+    <div class="ways">
+      <article>
+        <h3>V9968対応のopenMSX</h3>
+        <p>公式のopenMSXは、まだV9968に対応していません。対応しているのはbuppu3さんのフォークです。macOS、Linux、Windowsで、ソースの<code>msx2pp</code>ブランチからビルドします。<a href="https://github.com/buppu3/openMSX">github.com/buppu3/openMSX</a></p>
+        <ol>
+          <li>説明に従ってビルドします。フリーのBIOS「C-BIOS」が含まれているので、実機のROMは必要ありません。</li>
+          <li>V9968カートリッジを挿したMSX2+として起動します。</li>
+        </ol>
+        <pre><code>openmsx -machine C-BIOS_MSX2+ \
+  -ext HRA_V9968 \
+  -carta hirahira.rom \
+  -romtype ASCII16-X</code></pre>
+        <p class="note">この構成には映像チップが2つあります。違うほうの画面が出たら、F10<span class="keys">（Macでは<kbd>Cmd</kbd> <kbd>L</kbd>）</span>でコンソールを開き、<code>set videosource V9968</code>と入力してください。</p>
+        <p class="note">openMSXは、ゲーム本体も含めたカートリッジ全体をファイルに保存し、スコアもそこに残ります。新しいバージョンをダウンロードしたら、openMSXのフォルダーにある<code>persistent/roms/hirahira.rom</code>を削除してください。残しておくと古いバージョンが起動します。スコアも一緒に消えます。</p>
+      </article>
+
+      <article>
+        <h3>MSXの実機</h3>
+        <ol>
+          <li>1MBのASCII16メガROMに対応したフラッシュカートリッジにROMを書き込みます。ASCII16-Xのカートリッジなら、スコアも保存されます。</li>
+          <li>V9968がカートリッジの場合は、そのカートリッジの映像出力に画面をつなぎます。</li>
+          <li>電源を入れると、ゲームが自動で始まります。</li>
+        </ol>
+        <p class="note">これまでの動作確認はエミュレーターだけで、実機ではまだ試していません。V9968の設計は公開されています。データブックとカートリッジの資料は<a href="https://github.com/hra1129/V9968_Cartridge">github.com/hra1129/V9968_Cartridge</a>にあります。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="browser" class="guide">
+    <h2>ほかのバージョン</h2>
+    <div class="body">
+      <p>オリジナル版はブラウザで遊べます。タイトル画面の池、より多くの設定、タッチ操作があります。Amiga版も、ブラウザ上のエミュレーターで遊べます。どちらのページも英語です。</p>
+      <p class="do"><a class="button" href="https://hirahira.keepcalm.fun/play">オリジナル版で遊ぶ</a></p>
+      <p class="note"><a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版のページ</a></p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 HiraHira · keepcalm.fun</span>
+    <span>Z80向けのRustで制作。このサイトでは<a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>で動きます。</span>
+    <span>オリジナル版は<a href="https://hirahira.keepcalm.fun/">hirahira.keepcalm.fun</a>で遊べます（英語）。<a href="https://amiga.hirahira.keepcalm.fun/">Amiga 1200版</a>もあります（英語）。<a href="https://hirahira.keepcalm.fun/statistics">匿名の統計</a>（英語）</span>
+    <span>欧文書体は<a href="/licenses/Newsreader-OFL.txt">Newsreader</a>（Production Type）と<a href="/licenses/HankenGrotesk-OFL.txt">Hanken Grotesk</a>（Alfredo Marco Pradil）、表紙の「ひらひら」は<a href="/licenses/ShipporiMincho-OFL.txt">しっぽり明朝</a>（FONTDASU）、ゲーム内は<a href="/licenses/EBGaramond-OFL.txt">EB Garamond</a>（Georg Duffner、Octavio Pardo）。いずれもSIL Open Font Licenseです。</span>
+  </div>
+</footer>
+
+<script>
+  // A link in the contents closes them, so that the section it leads to is not covered. Before
+  // printing, the pictures load, so the printed plates have them.
+  const menu = document.getElementById("site-menu");
+  menu.addEventListener("click", event => {
+    if (event.target.closest("a") && menu.matches(":popover-open")) menu.hidePopover();
+  });
+  addEventListener("beforeprint", () => document.querySelectorAll("img[loading=lazy]").forEach(image => image.loading = "eager"));
+</script>
+
+
+</body>
+</html>

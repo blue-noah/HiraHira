@@ -1,0 +1,56 @@
+{% set game = load_data(path="data/game.json") -%}
+{% set msx = load_data(path="data/msx.toml") -%}
+{% set machines = load_data(path="data/machines.toml") -%}
+{% set machine = machines.msx -%}
+{% set english = "/play" -%}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HiraHira（ひらひら）MSX版をブラウザで遊ぶ</title>
+  <meta name="description" content="V9968対応のMSX版HiraHiraを、ブラウザ上のMSXエミュレーターwebBlueMSX+とフリーのC-BIOSで遊べます。">
+  <link rel="canonical" href="https://msx.hirahira.keepcalm.fun/ja/play">
+  <meta name="robots" content="noindex, follow">
+{% include "head.html" %}
+  <style>
+{{ <styles names={["atlas/tokens", "atlas/site", "atlas/parts", "atlas/machine", "atlas/player", "atlas/ja"]}/> }}
+  </style>
+</head>
+<body>
+
+{% include "msx/ja/header.html" %}
+
+<main id="main" tabindex="-1">
+  <section class="player">
+    <h1>HiraHira MSX版</h1>
+    <p class="lead">「Start」を押すと、フリーのC-BIOSとV9968カートリッジを備えたMSXが起動し、ゲームが始まります。キーボードで操作するには、画面をクリックしてください。ジョイスティックも使えます。タッチ画面では、画面の下にボタンが出ます。</p>
+    <div class="screen msx">
+      <iframe src="/player/index.html" title="webBlueMSX+で動くHiraHira。V9968を備えたMSXのエミュレーター" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>
+    </div>
+    <p class="note">エミュレーターは、fuujii256さんの<a href="https://github.com/fuujii256/WebBlueMSX-Plus">webBlueMSX+</a>です。<a href="https://github.com/Hesoten/blueMSX-plus">blueMSX+</a>を非公式にブラウザへ移したもので、GNU GPL 2.0以降で公開されているフリーソフトウェアです。<a href="/player/licenses/">ライセンス</a>と<a href="/player/player-source.tar.xz">すべてのソース</a>もここにあります。このページの中で動き、何もインストールしません。ゲームの設定とベストスコアは、次に遊ぶときのためにブラウザに残ります。ページを離れるとき、表示していた時間を匿名で1回送ります。戻ってきて1分以上見ていた場合は、そのつどもう1回送ります（<a href="https://hirahira.keepcalm.fun/#statistics">送る内容</a>、英語）。Do Not TrackかGlobal Privacy Controlが有効なら、この記録は送りません。エミュレーターはまだ新しく、最近のブラウザと、速めのパソコンかスマートフォンが必要です。ROMは<a href="/ja/#run">ほかの環境</a>でも動きます。</p>
+  </section>
+
+  <section class="stack">
+    <h2>操作</h2>
+    <div class="body">
+      <table aria-label="操作">
+        <thead><tr><th scope="col">操作</th><th scope="col">キー</th><th scope="col">ジョイスティック</th></tr></thead>
+        <tbody>
+{% include "msx/ja/control-rows.html" %}
+        </tbody>
+      </table>
+      <p class="note">設定とスコアは、カートリッジに保存するのと同じように、このブラウザに残ります。</p>
+    </div>
+  </section>
+</main>
+
+{% include "msx/ja/footer.html" %}
+
+<script type="module">
+  // As on the page in English: only how long this page was looked at, anonymously (ADR 0034).
+  import("{{ <address path="stats.js"/> }}").then(({ watchPage }) => watchPage(window, "msx-web")).catch(() => {});
+</script>
+
+</body>
+</html>
