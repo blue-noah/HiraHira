@@ -18,7 +18,9 @@ export default defineConfig(({ mode }) => {
       name: site.name,
       entrypoint: site.entrypoint,
       compatibilityDate: "2026-06-01",
-      // The domain and nothing else: a route in front of the DNS record that leads to the Pages project.
+      // The domain belongs to the Worker: with it Cloudflare keeps its DNS record and its certificate
+      // (ADR 0054). The route came first, and stays.
+      domains: [site.domain],
       triggers: [triggers.fetch({ pattern: `${site.domain}/*`, zone: "keepcalm.fun" })],
       workersDev: false,
       previewUrls: false,

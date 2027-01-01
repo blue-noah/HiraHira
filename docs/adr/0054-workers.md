@@ -33,10 +33,12 @@ Read in Cloudflare's documentation on 28 December 2026, and tried with Wrangler 
 
 The MSX site's domain moved first, on 28 December 2026: 64 requests during the deploy, all answered. The Amiga site and the main one followed on the same day.
 
+On 1 January 2027 the three domains became custom domains of their Workers, for the certificates. The old ones belonged to the Pages projects, which renew them with a file that the certificate authority asks for under `/.well-known/acme-challenge/`, and since the domains moved the Workers answer there, with a 404. The zone's own certificate covers only one level, so Amiga and MSX could have been left without one in February. With a custom domain Cloudflare issues a certificate for the domain and for the names under it, and renews it through the DNS. The old records, each a CNAME to its `pages.dev` address, had to be deleted first: about seven seconds without a record for each domain. The Pages projects no longer do anything for the domains.
+
 Since 1 January 2027 the deploy uses `cf`, the tool Cloudflare now recommends, instead of Wrangler. `cf` publishes what a build tool has put together, so Cloudflare's Vite plugin copies the package next to its Worker, without changing it: `cf build --mode amiga`, then `cf deploy --prebuilt`. The versions are in `web/cloudflare/package-lock.json`.
 
 ## Consequences
 
 - `web/cloudflare/worker.test.mjs` tries the code with a mock of the files, and checks that the configurations and the headers keep what it counts on.
 - A missing path now counts as a Worker request, among the 100,000 a day of the free plan that the endpoint already uses. Files do not count.
-- Going back means removing the route: the Pages project answers again, with the last version it was given. To publish there again, the deploy of ADR 0015 is in the history of `.github/workflows/deploy.yml`.
+- Going back means removing the route and the custom domain, and putting back the CNAME to the project's `pages.dev` address: the Pages project answers again, with the last version it was given. To publish there again, the deploy of ADR 0015 is in the history of `.github/workflows/deploy.yml`.
