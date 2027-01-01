@@ -31,6 +31,8 @@ if [[ ! -e $source/.ready ]]; then
   git -C $source fetch -q --depth 1 $repository $commit
   git -C $source checkout -q FETCH_HEAD
   git -C $source submodule --quiet update --init --depth 1
+  # blueMSXnano carries the ROM of an MSX with no licence, and nothing here uses it.
+  \rm -f -- $source/external/blueMSX-plus/blueMSXnano/msx.rom
   # The source, before the build patches it: the Makefile applies the patches it carries.
   tar -C $work --exclude .git -cf $source.tar ${source:t}
   touch $source/.ready
@@ -67,6 +69,10 @@ mkdir $stage/hirahira
 \cp $root/msx/player/index.html ${0:A} $stage/hirahira/
 \cp $source.tar $stage/source.tar
 tar -C $stage -rf $stage/source.tar hirahira
+if [[ $(tar -tf $stage/source.tar) == */blueMSXnano/msx.rom* ]]; then
+  print -u2 "$source.tar was made before its ROM was left out: remove $source and run again"
+  exit 1
+fi
 xz -T0 -6 -c $stage/source.tar > $out/player-source.tar.xz
 
 # Cloudflare Pages takes files of 25 MiB at most.
