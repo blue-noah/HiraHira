@@ -9,15 +9,15 @@
 # hirahira-amiga/rust-toolchain.toml: a new nightly needs a new release.
 set -eu
 
-tag=23.1.7-r1
+tag=23.1.7-r2
 case $(uname -sm) in
     "Darwin arm64")
         host=aarch64-apple-darwin
-        sha256=6773083a3858984241cf7a284d72760973826013cbbfc98b7c687183749a0a21
+        sha256=76c64d0b431dd4776153adcd6700c3b032bb5f5740694fca6650e06b6692dc02
         ;;
     "Linux x86_64")
         host=x86_64-unknown-linux-gnu
-        sha256=f0085d4c87a75974010d451e63c78522212688476dd89f5cfddc80fec84aa4c4
+        sha256=d5c4acb57fbbd53063e1128f830add5f53d346625a7590a83ae160d14b8a10d1
         ;;
     *)
         print -u2 "llc.sh: only for a Mac with Apple silicon or Linux x86-64"
