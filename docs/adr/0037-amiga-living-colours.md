@@ -60,7 +60,7 @@ The work of the living colours, from the beam, per field served and per field of
 | A1200 with 030, Kickstart 3.1 | 18 569 | 15 805, 0.15 ms | 0 | 0.13 ms |
 | A1200 with 030, AROS | 18 565 | 15 804, 0.11 ms | 1, 0.15 ms | 0.10 ms |
 
-On the 68030 the most a field served by the loop took is 20 ms, a whole field: once in a game the loop's work was interrupted by the blank, or waited that long for the bus; the beam measure cannot tell which.
+The 68030's times in this table are too long. The most a field served by the loop took there was 20 ms, a whole field, and it was the measure: in the first two colour clocks of a line the beam's registers still have the line before, so a short work that ended there seemed to end before it began, and a field was added. Since 2 January 2027 `chipset::beam` knows it. Measured again with AROS and llc 23.1.7-r2: 0.06 ms a field on average on the 68030, 0.07 a field served, 0.18 at most; on the stock A1200 0.27, 0.41 and 0.94 ms.
 
 The builds on the way, before main had the loader, on the stock A1200 with AROS, calm skipped fields against 381 in the main of then (33f932f): the first, from the interrupt or after the chains and in Rust, 609, about 0.5 ms a field served; with the 16 colours in assembler 574; looking only at the sets a step moves 533, 0.36 ms by the interrupt; serving the next field before the wait 394. On the 68030 a build of the third whose assembler wrote nothing took 0.10 ms by the interrupt instead of 0.16: most of the time is not the writes.
 
