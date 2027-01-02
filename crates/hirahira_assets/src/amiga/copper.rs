@@ -34,7 +34,7 @@
 
 use super::colour::{Lab, Rgb, distance, lab, nearest, rgb_of};
 use super::layout::{SCREEN_HEIGHT, SCREEN_WIDTH};
-use super::pack::pack;
+use super::pack::pack_coded;
 use super::palette::{PAINTING_START, ROUNDS, STATIC};
 use super::quantize::{Group, median_cut, refine_groups};
 
@@ -171,11 +171,11 @@ impl Painting {
     /// The `.hhp` file.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let stream = pack(&self.pixels);
+        let stream = pack_coded(&self.pixels);
         let mut file = b"HHPN".to_vec();
         #[allow(clippy::cast_possible_truncation, reason = "small constants")]
         let header = [
-            1,
+            2,
             WIDTH as u16,
             HEIGHT as u16,
             BAND_ROWS as u16,
@@ -365,7 +365,7 @@ pub fn quantize(targets: &[Target], statics: Vec<Rgb>) -> Painting {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::amiga::pack::unpack;
+    use crate::amiga::pack::coded;
     use crate::amiga::palette::SCREEN;
 
     #[test]
@@ -437,23 +437,20 @@ mod tests {
         assert_eq!(&file[..4], b"HHPN");
         assert_eq!(
             (1..10).map(|at| word(2 * at + 2)).collect::<Vec<_>>()[..8],
-            [1, 640, 512, 32, 4, 17, 32, 16]
+            [2, 640, 512, 32, 4, 17, 32, 16]
         );
         let length = u32::from_be_bytes(file[20..24].try_into().unwrap()) as usize;
         assert_eq!(file.len(), 912 + length);
         assert_eq!(file[24..27], [0, 0, 0]);
         assert_eq!(file[93..96], [23, 23, 23]);
         assert_eq!(file[96..99], painting.sets[0][0]);
-        let mut pixels = vec![0; WIDTH * HEIGHT];
-        assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
-        assert_eq!(pixels, painting.pixels);
+        assert!(coded::unpack_all(&file[912..]).unwrap() == painting.pixels);
     }
 
     /// The painting of a `.hhp` file.
     fn read(file: &[u8]) -> Painting {
         let rgbs = |bytes: &[u8]| bytes.as_chunks::<3>().0.to_vec();
-        let mut pixels = vec![0; WIDTH * HEIGHT];
-        assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
+        let pixels = coded::unpack_all(&file[912..]).unwrap();
         let sets = rgbs(&file[96..912]).chunks(GROUP).map(<[Rgb]>::to_vec).collect();
         Painting { statics: rgbs(&file[24..96]), sets, pixels }
     }

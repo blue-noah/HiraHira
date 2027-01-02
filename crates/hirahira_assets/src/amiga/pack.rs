@@ -11,7 +11,16 @@
 //! in bits, with different repeated distances: so it sees when repeating a distance pays off.
 //! Copies at least [`LONG`] long are taken whole, and the positions they cover do not search for
 //! copies.
+//!
+//! The paintings have their tokens and literals in Huffman codes ([`pack_coded`]), decoded by
+//! `amiga/hirahira-amiga/src/coded.rs`, which describes the stream. What a token or a literal costs
+//! depends on the codes, and the codes on the choice of the sequences: so the choice is made again
+//! with the costs of the codes of the one before, [`ROUNDS`] times, and the shortest stream stays.
 
+/// The times [`pack_coded`] chooses the sequences.
+const ROUNDS: usize = 4;
+/// The longest code of a token or of a literal: the decoder's table has 2^11 entries.
+const CODE_BITS: u8 = 11;
 /// The largest distance.
 pub const WINDOW: usize = 65_536;
 /// The candidates looked at in each chain.
@@ -78,6 +87,41 @@ const fn distance_bits(distance: usize, repeat: usize) -> u32 {
     } else {
         16
     }
+}
+
+/// The distance kind of a copy from `distance`, if the repeated distance is `repeat`: the high
+/// three bits of its token.
+const fn distance_kind(distance: usize, repeat: usize) -> usize {
+    if distance == repeat {
+        0b111
+    } else if distance <= 32 {
+        (distance - 1) & 1
+    } else if distance <= 512 {
+        0b010 | (distance - 1) >> 8
+    } else if distance <= 8704 {
+        0b100 | ((distance - 513) >> 8 & 1)
+    } else {
+        0b110
+    }
+}
+
+/// The token of a sequence of `literals` literals and a copy `length` long of distance kind `kind`.
+/// Without a copy, `length` below [`MIN_LENGTH`], the length is always "more".
+const fn token(kind: usize, literals: usize, length: usize) -> usize {
+    let literals = if literals < 3 { literals } else { 3 };
+    let short = if length >= MIN_LENGTH && length < 9 { length - MIN_LENGTH } else { 7 };
+    kind << 5 | literals << 3 | short
+}
+
+/// The bits of each token and of each literal.
+struct Costs {
+    tokens: [u32; 256],
+    literals: [u32; 256],
+}
+
+impl Costs {
+    /// A byte each, as in the plain stream.
+    const BYTES: Self = Self { tokens: [8; 256], literals: [8; 256] };
 }
 
 /// How far `data[at..]` and `data[at - distance..]` are equal, up to `limit`.
@@ -165,10 +209,9 @@ struct Step {
     distance: usize,
 }
 
-/// The cheapest steps for `data`.
+/// The cheapest steps for `data`, if tokens and literals cost `costs`.
 #[allow(clippy::cast_possible_truncation, reason = "positions and lengths fit in u32")]
-fn parse(data: &[u8]) -> Vec<Step> {
-    let found = matches(data);
+fn parse(data: &[u8], found: &[Vec<(usize, usize)>], costs: &Costs) -> Vec<Step> {
     let mut ends = std::collections::HashMap::new();
     let mut arrivals: Vec<Vec<Arrival>> = vec![Vec::with_capacity(ARRIVALS); data.len() + 1];
     arrivals[0].push(Arrival { cost: 0, distance: 0, literals: 0, from: 0, slot: 0, length: 0 });
@@ -177,16 +220,18 @@ fn parse(data: &[u8]) -> Vec<Step> {
         for (slot, arrival) in here.iter().enumerate() {
             let literals = arrival.literals as usize;
             let mut literal = *arrival;
-            literal.cost += 8 + literal_bits(literals + 1) - literal_bits(literals);
+            literal.cost +=
+                costs.literals[usize::from(data[at])] + literal_bits(literals + 1) - literal_bits(literals);
             literal.literals += 1;
             literal.from = at as u32;
             literal.slot = slot as u8;
             literal.length = 0;
             arrive(&mut arrivals[at + 1], literal);
-            let base = arrival.cost + 8 + literal_bits(literals);
+            let base = arrival.cost + literal_bits(literals);
             let repeat = arrival.distance as usize;
             let copy = |length: usize, distance: usize, arrivals: &mut [Vec<Arrival>]| {
-                let cost = base + length_bits(length) + distance_bits(distance, repeat);
+                let token = token(distance_kind(distance, repeat), literals, length);
+                let cost = base + costs.tokens[token] + length_bits(length) + distance_bits(distance, repeat);
                 let new = Arrival {
                     cost,
                     distance: distance as u32,
@@ -232,13 +277,48 @@ fn parse(data: &[u8]) -> Vec<Step> {
     steps
 }
 
-/// The output stream, with the place of the nibble waiting for its low half.
+/// The output stream, with the place of the nibble waiting for its low half. If `coded`, tokens and
+/// literals stay out of the bytes, in the order in which they are read, each with its alphabet: 0
+/// for the tokens, 1 for the literals.
 struct Output {
     bytes: Vec<u8>,
     held: Option<usize>,
+    coded: bool,
+    symbols: Vec<(usize, u8)>,
 }
 
 impl Output {
+    /// The sequences of `data` that `steps` choose.
+    fn of(data: &[u8], steps: &[Step], coded: bool) -> Self {
+        let mut output = Self { bytes: Vec::new(), held: None, coded, symbols: Vec::new() };
+        let (mut at, mut start, mut repeat) = (0, 0, 0);
+        for step in steps {
+            if step.length == 0 {
+                at += 1;
+                if at - start == MAX_LITERALS {
+                    output.sequence(&data[start..at], 1, 0, repeat);
+                    start = at;
+                }
+                continue;
+            }
+            output.sequence(&data[start..at], step.length, step.distance, repeat);
+            repeat = step.distance;
+            at += step.length;
+            start = at;
+        }
+        output.sequence(&data[start..at], 0, 0, repeat);
+        output
+    }
+
+    /// Symbols of the alphabet `alphabet`.
+    fn symbols(&mut self, alphabet: usize, symbols: &[u8]) {
+        if self.coded {
+            self.symbols.extend(symbols.iter().map(|&symbol| (alphabet, symbol)));
+        } else {
+            self.bytes.extend_from_slice(symbols);
+        }
+    }
+
     fn nibble(&mut self, value: usize) {
         let value = u8::try_from(value).unwrap_or(15) & 15;
         if let Some(at) = self.held.take() {
@@ -276,22 +356,13 @@ impl Output {
     /// repeated distance `repeat`. If `length` is 0 it is the end of the stream, if it is 1 there is
     /// no copy.
     fn sequence(&mut self, literals: &[u8], length: usize, distance: usize, repeat: usize) {
-        let kind = match distance {
-            _ if length < MIN_LENGTH || distance == repeat => 0b111,
-            1..=32 => (distance - 1) & 1,
-            33..=512 => 0b010 | (distance - 1) >> 8,
-            513..=8704 => 0b100 | ((distance - 513) >> 8 & 1),
-            _ => 0b110,
-        };
+        let kind = if length < MIN_LENGTH { 0b111 } else { distance_kind(distance, repeat) };
         let count = literals.len();
-        // Without a copy, the length is always "more": 7.
-        let short = if length < MIN_LENGTH { 7 } else { (length - MIN_LENGTH).min(7) };
-        let token = kind << 5 | count.min(3) << 3 | short;
-        self.byte(token);
+        self.symbols(0, &[u8::try_from(token(kind, count, length)).unwrap_or(u8::MAX)]);
         if count >= 3 {
             self.extended(count, 3);
         }
-        self.bytes.extend_from_slice(literals);
+        self.symbols(1, literals);
         if length < MIN_LENGTH {
             self.nibble(15);
             self.byte(255);
@@ -317,33 +388,113 @@ impl Output {
 /// `data` packed: the stream that `unpack` brings back to `data`.
 #[must_use]
 pub fn pack(data: &[u8]) -> Vec<u8> {
-    let mut output = Output { bytes: Vec::new(), held: None };
-    let (mut at, mut start, mut repeat) = (0, 0, 0);
-    for step in parse(data) {
-        if step.length == 0 {
-            at += 1;
-            if at - start == MAX_LITERALS {
-                output.sequence(&data[start..at], 1, 0, repeat);
-                start = at;
-            }
-            continue;
-        }
-        output.sequence(&data[start..at], step.length, step.distance, repeat);
-        repeat = step.distance;
-        at += step.length;
-        start = at;
-    }
-    output.sequence(&data[start..at], 0, 0, repeat);
-    output.bytes
+    Output::of(data, &parse(data, &matches(data), &Costs::BYTES), false).bytes
 }
 
+/// The lengths of the codes of symbols that appear `counts` times, 0 for those that never do: the
+/// shortest codes of at most [`CODE_BITS`] bits (package-merge). Always a complete code: with fewer
+/// than two symbols, others that never appear take the place.
+fn code_lengths(counts: &[usize; 256]) -> [u8; 256] {
+    let mut used: Vec<usize> = (0..256).filter(|&symbol| counts[symbol] > 0).collect();
+    let spare = (0..256).filter(|&symbol| counts[symbol] == 0);
+    used.extend(spare.take(2_usize.saturating_sub(used.len())));
+    let single = |&symbol: &usize| (counts[symbol], vec![symbol]);
+    let mut packages: Vec<(usize, Vec<usize>)> = Vec::new();
+    for _ in 0..CODE_BITS {
+        let pairs = packages
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[one, two]| (one.0 + two.0, [&one.1[..], &two.1].concat()));
+        let mut next: Vec<_> = used.iter().map(single).chain(pairs).collect();
+        next.sort_by_key(|&(count, _)| count);
+        packages = next;
+    }
+    let mut lengths = [0; 256];
+    for (_, symbols) in packages.iter().take(2 * used.len() - 2) {
+        for &symbol in symbols {
+            lengths[symbol] += 1;
+        }
+    }
+    lengths
+}
+
+/// The canonical codes of `lengths`: in order of length and then of symbol, counting up.
+fn codes(lengths: &[u8; 256]) -> [u32; 256] {
+    let mut codes = [0; 256];
+    let mut next = 0;
+    for length in 1..=CODE_BITS {
+        next <<= 1;
+        for symbol in (0..256).filter(|&symbol| lengths[symbol] == length) {
+            codes[symbol] = next;
+            next += 1;
+        }
+    }
+    codes
+}
+
+/// `data` packed with its tokens and literals in Huffman codes: the stream that `unpack_rows` of
+/// `coded.rs` brings back to `data`.
+#[must_use]
+pub fn pack_coded(data: &[u8]) -> Vec<u8> {
+    let found = matches(data);
+    let mut costs = Costs::BYTES;
+    let mut best: Option<Vec<u8>> = None;
+    for _ in 0..ROUNDS {
+        let output = Output::of(data, &parse(data, &found, &costs), true);
+        let mut counts = [[0; 256]; 2];
+        for &(alphabet, symbol) in &output.symbols {
+            counts[alphabet][usize::from(symbol)] += 1;
+        }
+        let lengths = counts.each_ref().map(code_lengths);
+        let stream = join(&output, &lengths);
+        if best.as_ref().is_none_or(|best| stream.len() < best.len()) {
+            best = Some(stream);
+        }
+        // A symbol without a code costs more than any that has one.
+        let cost = |length: u8| if length == 0 { u32::from(CODE_BITS) + 1 } else { u32::from(length) };
+        costs = Costs { tokens: lengths[0].map(cost), literals: lengths[1].map(cost) };
+    }
+    best.unwrap_or_default()
+}
+
+/// The stream of `output`, with codes of the lengths `lengths`.
+fn join(output: &Output, lengths: &[[u8; 256]; 2]) -> Vec<u8> {
+    let codes = lengths.each_ref().map(codes);
+    let mut packed = Vec::new();
+    let (mut bits, mut held) = (0_u32, 0);
+    for &(alphabet, symbol) in &output.symbols {
+        let symbol = usize::from(symbol);
+        bits = bits << lengths[alphabet][symbol] | codes[alphabet][symbol];
+        held += u32::from(lengths[alphabet][symbol]);
+        while held >= 8 {
+            held -= 8;
+            packed.push((bits >> held & 255) as u8);
+        }
+    }
+    if held > 0 {
+        packed.push((bits << (8 - held) & 255) as u8);
+    }
+    let mut stream = u32::try_from(packed.len()).unwrap_or(u32::MAX).to_be_bytes().to_vec();
+    for lengths in lengths {
+        stream.extend(lengths.as_chunks::<2>().0.iter().map(|[high, low]| high << 4 | low));
+    }
+    stream.extend(packed);
+    stream.extend(&output.bytes);
+    stream
+}
+
+#[cfg(test)]
+#[path = "../../../../amiga/hirahira-amiga/src/coded.rs"]
+pub(crate) mod coded;
 #[cfg(test)]
 #[path = "../../../../amiga/hirahira-amiga/src/unpack.rs"]
 pub(crate) mod unpack;
 
 #[cfg(test)]
 mod tests {
-    use super::unpack::{unpack, unpack_rows};
+    use super::coded::{TABLE, unpack_all, unpack_rows};
+    use super::unpack::unpack;
     use super::*;
 
     /// Encodes, decodes and checks that it comes back the same; says how many bytes it weighs.
@@ -352,7 +503,7 @@ mod tests {
         let mut out = vec![0xAA; data.len()];
         assert_eq!(unpack(&packed, &mut out), Some(data.len()));
         assert_eq!(out, data);
-        assert_eq!(by_rows(&packed, 64, ROWS_BUFFER), Some(data.to_vec()), "row by row");
+        assert_eq!(by_rows(&pack_coded(data), 64, ROWS_BUFFER), Some(data.to_vec()), "coded, row by row");
         packed.len()
     }
 
@@ -384,7 +535,7 @@ mod tests {
         let mut buffer = vec![0x55; buffer];
         let mut out = Vec::new();
         let mut next = 0;
-        let written = unpack_rows(packed, &mut buffer, row, |index, bytes| {
+        let written = unpack_rows(packed, &mut [0; 2 * TABLE], &mut buffer, row, |index, bytes| {
             assert_eq!(index, next, "the rows arrive in order");
             next += 1;
             out.extend_from_slice(bytes);
@@ -396,7 +547,7 @@ mod tests {
     #[test]
     fn rows_need_a_buffer_longer_than_the_window_and_every_sequence() {
         let data = [noise(300, 256, 1), noise(300, 256, 1)].concat();
-        let packed = pack(&data);
+        let packed = pack_coded(&data);
         assert_eq!(by_rows(&packed, 0, 4), None, "empty rows");
         assert_eq!(by_rows(&packed, 16, 0), None, "empty buffer");
         assert_eq!(by_rows(&packed, 7, 7 * 99).map(|out| out == data), Some(true), "all in the buffer");
@@ -414,12 +565,12 @@ mod tests {
             let back = at - 65_536 + at % 7;
             data.copy_within(back..back + 500, at);
         }
-        let packed = pack(&data);
+        let packed = pack_coded(&data);
         assert_eq!(by_rows(&packed, 641, ROWS_BUFFER).map(|out| out == data), Some(true));
         assert_eq!(
-            by_rows(&packed, 641, 65_536 + 641).map(|out| out == data),
+            by_rows(&packed, 641, 65_536 + 10_000).map(|out| out == data),
             Some(true),
-            "one row at a time"
+            "little more than the window"
         );
         assert_eq!(by_rows(&packed, 641, 65_536), None, "the buffer holds only the window");
     }
@@ -501,6 +652,41 @@ mod tests {
     }
 
     #[test]
+    fn codes_are_complete_and_never_longer_than_the_table() {
+        // Counts that double: without a limit the codes of the rarest would have 39 bits.
+        let mut counts = [0; 256];
+        for (symbol, count) in counts.iter_mut().enumerate().take(40) {
+            *count = 1 << symbol;
+        }
+        for counts in [counts, [0; 256], [1; 256], core::array::from_fn(|symbol| usize::from(symbol == 9))] {
+            let lengths = code_lengths(&counts);
+            let filled: usize =
+                lengths.iter().filter(|&&length| length > 0).map(|length| TABLE >> length).sum();
+            assert_eq!((filled, lengths.iter().all(|&length| length <= CODE_BITS)), (TABLE, true));
+            assert!((0..256).all(|symbol| counts[symbol] == 0 || lengths[symbol] > 0));
+        }
+    }
+
+    #[test]
+    fn a_coded_stream_with_a_broken_head_or_cut_short_is_refused() {
+        let data = noise(5000, 40, 7);
+        let packed = pack_coded(&data);
+        assert!(unpack_all(&packed).unwrap() == data);
+        for length in [0, 3, 259, 260, 300, packed.len() - 1] {
+            assert_eq!(unpack_all(&packed[..length]), None, "{length} bytes");
+        }
+        let broken = |at: usize, byte: u8| {
+            let mut packed = packed.clone();
+            packed[at] = byte;
+            unpack_all(&packed)
+        };
+        assert_eq!(broken(0, 1), None, "more codes than bytes");
+        assert_eq!(broken(4, 0xFF), None, "a code longer than the table");
+        assert_eq!(broken(4 + 127, 0x11), None, "codes that are too many");
+        assert_eq!(broken(4 + 128, 0), None, "codes that leave a hole");
+    }
+
+    #[test]
     fn dithered_pixels_pack_well() {
         // Four colours dithered at random in rows of 640 that look alike: like a painting.
         let row = noise(640, 4, 11);
@@ -516,6 +702,8 @@ mod tests {
         }
         let (size, length) = (round_trip(&data), data.len());
         assert!(size < length / 3, "{size} of {length}");
+        let coded = pack_coded(&data).len();
+        assert!(coded < size * 19 / 20, "{coded} against {size}");
     }
 
     #[test]

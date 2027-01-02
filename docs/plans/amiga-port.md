@@ -215,7 +215,7 @@ The memory today: in Chip RAM the two screen buffers, the painting with kakejiku
 
 **On the hires screen** (`feat/amiga-hires` branch) the assets change format:
 
-- **the paintings** are `.hhp`: 640×512, one byte per pixel, compressed with an LZ of our own on bytes and nibbles, with the 24 fixed colours and the copper's 17 sets of 16 in the header. The encoder is `crates/hirahira_assets/src/amiga/pack.rs`, with optimal parsing over the matches found; the decoder is `amiga/hirahira-amiga/src/unpack.rs`, `no_std`, without `unsafe` and without allocations, tested by the encoder's tests through `#[path]`. The four of the garden weigh from 114 to 142 KB, from 2.3 to 2.9 times less than the 320 KB in chunky;
+- **the paintings** are `.hhp`: 640×512, one byte per pixel, compressed with an LZ of our own on bytes and nibbles, with the 24 fixed colours and the copper's 17 sets of 16 in the header. The encoder is `crates/hirahira_assets/src/amiga/pack.rs`, with optimal parsing over the matches found; the decoder is `amiga/hirahira-amiga/src/unpack.rs`, `no_std`, without `unsafe` and without allocations, tested by the encoder's tests through `#[path]`. Since 2 January 2027 their tokens and literals are in Huffman codes (`coded.rs`, `coded.s`; "the paintings in Huffman codes", below). The four of the garden weigh from 77 to 106 KB, from 3.1 to 4.3 times less than the 320 KB in chunky;
 - **the flower sheets** are `.hhs`, compressed chunky: 7 columns × 6 rows of cells of 40 (the side of a flower), the six frames of the six places and the frost, about 10 KB per season; the digits too, 620 bytes;
 - **the frost** is redrawn from the desktop's `FROST` rig, reduced to 40 pixels, in the three ice tones, 21–23, the same in every season, with the outline in the shadow; since 27 December 2026 the lines between its petals come from the rig itself and the tones meet in a halftone, chosen by the user among three (#90): before, the lines were lost among the brush strokes;
 - the executable weighs 678 KB and the ADF disk uses 675 KiB of 880 for it: 204 KiB remain.
@@ -1499,6 +1499,23 @@ Next, in the fades:
 With the chain built only one field in sixteen, near the most that any rewriting can give, the measuring build went from 280 to 182 skipped fields in the bloom, from 140 to 36 with the petals and from 875 to 715 in the change.
 
 The petals' chains in assembler, beyond the rows, were not started.
+
+**Status, 2 January 2027: the paintings in Huffman codes**, branch `perf/amiga-painting-huffman`, on `70fa9d0a`. In a painting's LZ a token takes a byte but has 6.3 bits of information, and a literal 5: both are now in codes of at most 11 bits, read with one look at a table (`coded.rs`, `coded.s`); distances and lengths, nearly random, stay as they were. The encoder chooses the sequences again with the costs of the codes, four times. The tables, 8 KB, are at the end of the black buffer in which the painting is unpacked, and take no memory. The loop over the sequences is 252 bytes: at 270, past the 68020's cache, a painting cost 0.09 s more.
+
+Measured in Copperline with AROS, both built with llc r2; the start from the floppy at its true speed, the rest the reference game with `DEMO` from a folder of the Mac, averages of its 20 changes:
+
+| | stock A1200 | 68030 |
+| --- | --- | --- |
+| fingerprint | `8007f19c` → `8007f19c` | `8007f19c` → `8007f19c` |
+| the first season read, from power-on | 28.26 → 27.79 s | 24.00 → 23.54 s |
+| unpacking and converting a painting | 2 320 → 2 409 ms | 777 → 829 ms |
+| season change, fade out to faded in | 6 692 → 6 765 ms | 2 138 → 2 192 ms |
+| skipped fields, whole game | 1 175 → 1 167 | 80 → 80 |
+| free Chip RAM in play | 330 704 → 344 584 | 1 200 688 → 1 200 688 |
+
+The four gardens take 374 672 bytes instead of 432 138, and disk 1 keeps 123 KB free instead of 66. The title screen appears when it did: the season is read behind it.
+
+Tried for the same paintings and left: the pixels already in planes, 34 % larger, 142 KB that disk 1 does not have; LZMA, 20 % smaller than the plain LZ but 11 times slower in assembler, 9 to 12 s a painting on the stock A1200.
 
 **What remains**, besides steps 5–8:
 

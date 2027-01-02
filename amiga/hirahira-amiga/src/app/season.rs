@@ -6,6 +6,7 @@ use hirahira_garden::Rgb;
 use crate::assets;
 use crate::blitter::{self, Blit, Spot};
 use crate::bloom;
+use crate::coded::{Tables, unpack_rows};
 use crate::copper;
 use crate::display::{self, Display};
 use crate::field::{self, SIDE};
@@ -17,7 +18,7 @@ use crate::sprites::{Bank, IMAGE_BYTES, IMAGE_WORDS, fill_image};
 use crate::stems;
 use crate::sys::graphics;
 use crate::sys::{debug, exec};
-use crate::unpack::{unpack, unpack_rows};
+use crate::unpack::unpack;
 
 use super::canvas::Canvas;
 use super::ema::{EMA_ROWS, EMA_WIDTH};
@@ -40,8 +41,9 @@ const SCREEN_WORDS: usize = SCREEN / 16;
 
 /// The unpacking buffer: the whole buffer on screen, which is black while painting and is
 /// rewritten in full at the end, and costs no Chip RAM. It holds the 64 KB window and more than
-/// the longest run ([`unpack_rows`]): the painting goes through it moving the window once.
-const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8;
+/// the longest run ([`unpack_rows`]): the painting goes through it moving the window once. Its last
+/// 8 KB are the tables of the codes.
+const UNPACK_BUFFER: usize = SCREEN * display::HEIGHT as usize * blitter::DEPTH / 8 - size_of::<Tables>();
 const _: () = assert!(UNPACK_BUFFER >= 3 * 65_536);
 
 /// The frames of a season already planar: all those of all the places.
@@ -152,9 +154,11 @@ impl World {
         // SAFETY: the buffer on screen, black, contiguous because interleaved; at the end it is
         // rewritten in full with the blitter.
         let buffer = unsafe { core::slice::from_raw_parts_mut(front.base as *mut u8, UNPACK_BUFFER) };
+        // SAFETY: the end of the same buffer, after `UNPACK_BUFFER`, at an even address.
+        let tables = unsafe { &mut *((front.base + UNPACK_BUFFER as u32) as *mut Tables) };
         let (field_x, field_y) = (usize::from(FIELD.x.cast_unsigned()), usize::from(FIELD.y.cast_unsigned()));
         let mut veil = Sampled::new();
-        let _ = unpack_rows(painting.packed, buffer, SCREEN, |row, pixels| {
+        let _ = unpack_rows(painting.packed, tables, buffer, SCREEN, |row, pixels| {
             painted(fubuki.as_deref_mut(), row);
             planes.write(pixels, SCREEN, (0, row), SCREEN_WORDS, 1);
             if let Some(open) = &mut tablet {

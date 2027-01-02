@@ -11,10 +11,13 @@ use hirahira_assets::amiga::masters::Masters;
 use hirahira_assets::amiga::{extras, plants, seasons};
 use image::{ImageBuffer, Rgb, RgbImage, Rgba, RgbaImage};
 
+#[path = "../../../amiga/hirahira-amiga/src/coded.rs"]
+#[allow(dead_code, reason = "unpack_all is enough here")]
+mod coded;
 #[path = "../src/amiga/split/program.rs"]
 mod program;
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
-#[allow(dead_code, reason = "unpack is enough here: unpack_rows serves the game and is tested in pack.rs")]
+#[allow(dead_code, reason = "unpack is enough here: unpack_slices serves the game and is tested in pack.rs")]
 mod unpack;
 
 fn workspace(name: &str) -> PathBuf {
@@ -120,10 +123,10 @@ impl Painting {
         let file = std::fs::read(build.join(format!("{name}.hhp"))).unwrap();
         assert_eq!(&file[..4], b"HHPN");
         let header: Vec<usize> = (0..8).map(|at| word(&file, 4 + 2 * at)).collect();
-        assert_eq!(header, [1, 640, 512, 32, 4, 17, 32, 16]);
+        assert_eq!(header, [2, 640, 512, 32, 4, 17, 32, 16]);
         assert_eq!(file.len(), 912 + long(&file, 20));
-        let mut pixels = vec![0; 640 * 512];
-        assert_eq!(unpack::unpack(&file[912..], &mut pixels), Some(pixels.len()));
+        let pixels = coded::unpack_all(&file[912..]).unwrap();
+        assert_eq!(pixels.len(), 640 * 512);
         Self { file, pixels }
     }
 
