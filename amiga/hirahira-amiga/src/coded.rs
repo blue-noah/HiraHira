@@ -120,8 +120,8 @@ struct Decoder<'a> {
 impl<'a> Decoder<'a> {
     /// The decoder of `packed`, with its tables in `tables`; none if its head is broken.
     fn new(packed: &'a [u8], tables: &'a mut Tables) -> Option<Self> {
+        let size = u32::from_be_bytes(*packed.first_chunk()?) as usize;
         let (head, rest) = packed.split_at_checked(CODES)?;
-        let size = usize::try_from(u32::from_be_bytes(*head.first_chunk()?)).ok()?;
         let (codes, bytes) = rest.split_at_checked(size)?;
         let (tokens, literals) = tables.split_at_mut(TABLE);
         if !fill(&head[4..4 + LENGTHS], tokens) || !fill(&head[4 + LENGTHS..], literals) {

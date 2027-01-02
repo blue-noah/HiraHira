@@ -623,7 +623,8 @@ mod tests {
 
     #[test]
     fn a_run_packs_to_a_few_bytes_with_an_overlapping_copy() {
-        for length in [2, 9, 24, 279, 5000, 70_000] {
+        // The longest does not fit in the buffer of the rows: a copy waits for the window to move.
+        for length in [2, 9, 24, 279, 5000, 70_000, 300_000] {
             let size = round_trip(&vec![7; length]);
             assert!(size < 16 + length / 10_000, "{length}: {size}");
         }
@@ -684,6 +685,64 @@ mod tests {
         assert_eq!(broken(4, 0xFF), None, "a code longer than the table");
         assert_eq!(broken(4 + 127, 0x11), None, "codes that are too many");
         assert_eq!(broken(4 + 128, 0), None, "codes that leave a hole");
+    }
+
+    /// A coded stream from its parts: the tokens and the literals in the order of the sequences, and
+    /// the rest.
+    fn by_hand(symbols: &[(usize, u8)], rest: &[u8]) -> Vec<u8> {
+        let mut counts = [[0; 256]; 2];
+        for &(alphabet, symbol) in symbols {
+            counts[alphabet][usize::from(symbol)] += 1;
+        }
+        let output = Output { bytes: rest.to_vec(), held: None, coded: true, symbols: symbols.to_vec() };
+        join(&output, &counts.each_ref().map(code_lengths))
+    }
+
+    /// The symbol of a token: the kind of its distance, its literals and its length.
+    const fn parts(distance: u8, literals: u8, length: u8) -> (usize, u8) {
+        (0, distance << 5 | literals << 3 | length)
+    }
+
+    /// What a stream lacks, its symbols and its rest.
+    type Broken<'a> = (&'a str, &'a [(usize, u8)], &'a [u8]);
+
+    #[test]
+    fn a_coded_stream_that_stops_anywhere_is_refused() {
+        // Each stream ends in the middle of something: the rest has a byte too few for it.
+        let literal = (1, 7);
+        let streams: [Broken; 12] = [
+            ("the number of literals", &[parts(7, 3, 0)], &[]),
+            ("its byte", &[parts(7, 3, 0)], &[0xF0]),
+            ("the high byte of its word", &[parts(7, 3, 0)], &[0xF0, 255]),
+            ("the low byte of its word", &[parts(7, 3, 0)], &[0xF0, 255, 1]),
+            ("a literal", &[parts(0, 1, 0)], &[]),
+            ("the length", &[parts(0, 1, 7), literal], &[]),
+            ("the nibble of a near distance", &[parts(0, 1, 0), literal], &[]),
+            ("the byte of a distance", &[parts(2, 1, 0), literal], &[]),
+            ("the nibble of a far distance", &[parts(4, 1, 0), literal], &[]),
+            ("the byte of a far distance", &[parts(4, 1, 0), literal], &[0]),
+            ("the word of a distance", &[parts(6, 1, 0), literal], &[0]),
+            ("the next token", &[parts(0, 1, 0), literal], &[0]),
+        ];
+        for (what, symbols, rest) in streams {
+            assert_eq!(unpack_all(&by_hand(symbols, rest)), None, "{what}");
+        }
+        // Two tokens and a literal have codes of one bit: eight of them fill the byte of the codes.
+        let (one, two) = (parts(7, 1, 7), parts(7, 2, 7));
+        let none = [0xFF, 255, 0, 1, 255, 0, 1].repeat(2);
+        let token = by_hand(&[one, literal, one, literal, one, literal, two, literal], &none);
+        assert_eq!(unpack_all(&token), None, "the codes end at a literal");
+        let literals = by_hand(&[one, literal, one, literal, two, literal, literal, two], &none);
+        assert_eq!(unpack_all(&literals), None, "the codes end at the first of two literals");
+        let tokens = by_hand(&[one, literal, two, literal, literal, two, literal, literal], &none);
+        assert_eq!(unpack_all(&tokens), None, "the codes end at a token");
+        let end = parts(7, 0, 7);
+        let copied = by_hand(&[parts(0, 1, 0), literal, end], &[0x0F, 255, 0, 0]);
+        assert_eq!(unpack_all(&copied), Some(vec![7; 3]), "whole");
+        let before = by_hand(&[parts(0, 1, 0), literal, end], &[0x1F, 255, 0, 0]);
+        assert_eq!(unpack_all(&before), None, "a copy from before the start");
+        let repeated = by_hand(&[parts(7, 1, 0), literal, end], &[0xF0, 255, 0, 0]);
+        assert_eq!(unpack_all(&repeated), None, "the distance before the first");
     }
 
     #[test]
