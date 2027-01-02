@@ -162,12 +162,21 @@ impl Lines {
     }
 }
 
+/// The beam line and its colour clock, from `VPOSR` and `VHPOSR`. The line changes two colour clocks
+/// after the clock has gone back to 0: in clocks 0 and 1 the registers still have the line before, and
+/// read as they are they are a line early.
+#[must_use]
+pub const fn beam_at(high: u16, low: u16) -> (u16, u16) {
+    let (line, clock) = ((high & 1) << 8 | low >> 8, low & 0xFF);
+    (if clock < 2 { line + 1 } else { line }, clock)
+}
+
 #[cfg(target_arch = "m68k")]
 pub use hardware::*;
 
 #[cfg(target_arch = "m68k")]
 mod hardware {
-    use super::{END, registers};
+    use super::{END, beam_at, registers};
     use core::ptr::{read_volatile, write_volatile};
 
     /// Where the registers are.
@@ -232,7 +241,7 @@ mod hardware {
     #[inline(always)]
     pub fn beam() -> (u16, u16) {
         let (high, low) = position();
-        ((high & 1) << 8 | low >> 8, low & 0xFF)
+        beam_at(high, low)
     }
 
     /// Waits for the blitter: `BBUSY` of `DMACONR`, read once before, as the first Agnus wants.
@@ -268,6 +277,19 @@ mod hardware {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_beam_never_goes_back_at_the_start_of_a_line() {
+        // The clocks around the end of lines 254 and 255, as the registers show them.
+        let read =
+            [0xFEE1, 0xFEE2, 0xFE00, 0xFE01, 0xFF02, 0xFFE2, 0xFF00, 0xFF01].map(|low| beam_at(0, low));
+        let after = [0x0002, 0x0003].map(|low| beam_at(1, low));
+        let clocks: Vec<u32> =
+            read.iter().chain(&after).map(|&(line, at)| u32::from(line) * 227 + u32::from(at)).collect();
+        assert!(clocks.is_sorted(), "{clocks:?}");
+        assert_eq!(beam_at(0, 0xFE01), (255, 1));
+        assert_eq!(beam_at(1, 0x0002), (256, 2));
+    }
 
     #[test]
     fn splits_an_address() {
