@@ -30,8 +30,11 @@ use hirahira_assets::amiga::{BLOSSOM_CELL, BLOSSOM_FILTER, seasons};
 use image::RgbImage;
 use image::imageops::{self, FilterType};
 
+#[path = "../../../amiga/hirahira-amiga/src/coded.rs"]
+#[allow(dead_code, reason = "unpack_all is enough here")]
+mod coded;
 #[path = "../../../amiga/hirahira-amiga/src/unpack.rs"]
-#[allow(dead_code, reason = "unpack is enough here: unpack_rows is for the game and is tested in pack.rs")]
+#[allow(dead_code, reason = "unpack is enough here: unpack_slices is for the game and is tested in pack.rs")]
 mod unpack;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -57,19 +60,18 @@ struct Painting {
 impl Painting {
     fn read(path: &Path) -> Result<Self> {
         let file = std::fs::read(path)?;
-        if &file[..4] != b"HHPN" || word(&file, 4) != 1 {
-            return Err(format!("{}: not an HHPN 1", path.display()).into());
+        if &file[..4] != b"HHPN" || word(&file, 4) != 2 {
+            return Err(format!("{}: not an HHPN 2", path.display()).into());
         }
         let colour = |at: usize| [file[at], file[at + 1], file[at + 2]];
         let statics = (0..24).map(|index| colour(24 + 3 * index)).collect();
         let sets = (0..word(&file, 14))
             .map(|set| (0..16).map(|index| colour(96 + 3 * (16 * set + index))).collect())
             .collect();
-        let mut pixels = vec![0; WIDTH * HEIGHT];
         let length = long(&file, 20);
-        if unpack::unpack(&file[912..912 + length], &mut pixels) != Some(pixels.len()) {
-            return Err(format!("{}: the stream does not decode", path.display()).into());
-        }
+        let pixels = coded::unpack_all(&file[912..912 + length])
+            .filter(|pixels| pixels.len() == WIDTH * HEIGHT)
+            .ok_or_else(|| format!("{}: the stream does not decode", path.display()))?;
         Ok(Self { statics, sets, pixels })
     }
 

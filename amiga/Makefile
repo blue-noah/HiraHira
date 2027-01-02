@@ -224,8 +224,9 @@ game:
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/call.o hirahira-amiga/src/call.s && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/audio.o hirahira-amiga/src/audio.s && \
 		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/unpack.o hirahira-amiga/src/unpack.s && \
+		m68k-linux-gnu-as -m68020 -o $(GAME)/obj/coded.o hirahira-amiga/src/coded.s && \
 		m68k-linux-gnu-ld -r --unique --gc-sections -e _start -o $(GAME)/obj/all.elf \
-			$(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/unpack.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
+			$(GAME)/obj/call.o $(GAME)/obj/audio.o $(GAME)/obj/unpack.o $(GAME)/obj/coded.o $(GAME)/obj/game.o $(GAME)/obj/builtins.o && \
 		m68k-linux-gnu-as -m68020 -I hirahira-amiga/src -o $(GAME)/obj/stub.o hirahira-amiga/src/stub.s && \
 		m68k-linux-gnu-ld -T hirahira-amiga/stub.ld -o $(GAME)/obj/stub.elf $(GAME)/obj/stub.o && \
 		m68k-linux-gnu-objcopy -O binary $(GAME)/obj/stub.elf $(GAME)/stub.bin && \

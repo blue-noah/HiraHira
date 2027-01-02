@@ -41,15 +41,15 @@ pub struct Painting<'a> {
     pub fixed: &'a [u8],
     /// The colours of the sets, RGB, set after set.
     pub colours: &'a [u8],
-    /// The compressed pixels.
+    /// The compressed pixels ([`crate::coded`]).
     pub packed: &'a [u8],
 }
 
 impl<'a> Painting<'a> {
-    /// Reads a `.hhp`: none if it is not a version 1 `HHPN` with all its bytes.
+    /// Reads a `.hhp`: none if it is not a version 2 `HHPN` with all its bytes.
     #[must_use]
     pub fn parse(file: &'a [u8]) -> Option<Self> {
-        if file.get(0..4)? != b"HHPN" || word(file, 4)? != 1 {
+        if file.get(0..4)? != b"HHPN" || word(file, 4)? != 2 {
             return None;
         }
         let sets = word(file, 14)?;
@@ -104,7 +104,7 @@ pub struct Sheet<'a> {
     pub columns: u16,
     /// Rows.
     pub rows: u16,
-    /// The compressed pixels.
+    /// The compressed pixels ([`crate::coded`]).
     pub packed: &'a [u8],
 }
 
@@ -620,7 +620,7 @@ mod tests {
 
     fn painting() -> Vec<u8> {
         let mut file = b"HHPN".to_vec();
-        for value in [1_u16, 640, 512, 32, 4, 17, 32, 16] {
+        for value in [2_u16, 640, 512, 32, 4, 17, 32, 16] {
             file.extend(value.to_be_bytes());
         }
         file.extend(3_u32.to_be_bytes());

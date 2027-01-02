@@ -106,7 +106,7 @@ jobs:
             echo "app=$(has "$app")"
             # The tests of hirahira_assets also read the Amiga's files, its decoder, and the MSX's keys
             # and the page of its player.
-            echo "rust=$(has "$app|^assets/build/amiga/|^amiga/hirahira-amiga/src/unpack\.rs$|^msx/hirahira-msx/src/keys\.rs$|^msx/player/index\.html$")"
+            echo "rust=$(has "$app|^assets/build/amiga/|^amiga/hirahira-amiga/src/(unpack|coded)\.rs$|^msx/hirahira-msx/src/keys\.rs$|^msx/player/index\.html$")"
             echo "core=$(has '^crates/hirahira_core/')"
             # Its tests read the keymap in the site's data, and what the page does with its worker.
             echo "web=$(has "$app|^web/|^amiga/rust-core/|^scripts/(build-web\.sh|offline\.py)$|^site/(data/game\.json|templates/offline\.js\.txt)$")"

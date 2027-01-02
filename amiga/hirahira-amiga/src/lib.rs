@@ -23,6 +23,7 @@ pub mod game {
     /// file with its tests.
     pub mod cascade;
 }
+pub mod coded;
 pub mod controls;
 pub mod copper;
 pub mod debug;

@@ -170,8 +170,8 @@ mod tests {
         {
             let painting = Painting::parse(file).unwrap();
             let (width, height) = (usize::from(painting.width), usize::from(painting.height));
-            let mut pixels = vec![0; width * height];
-            assert_eq!(crate::unpack::unpack(painting.packed, &mut pixels), Some(width * height));
+            let pixels = crate::coded::unpack_all(painting.packed).unwrap();
+            assert_eq!(pixels.len(), width * height);
             let mut water = Water::NONE;
             water.fill(season);
             let [x0, y0, across, down] = WATERS[season];
